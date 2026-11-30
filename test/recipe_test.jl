@@ -273,4 +273,18 @@ end
     return PingRecipe()
 end
 @test_throws Latexify.RecipeRecursionError latexify(PingRecipe())
-@test occursin("PingRecipe → PongRecipe", sprint(showerror, Latexify.RecipeRecursionError([PingRecipe, PongRecipe])))
+@test occursin("PingRecipe", sprint(showerror, Latexify.RecipeRecursionError((PingRecipe,))))
+
+# A recipe returning a new value of its own type is applied once, not looped (Catalyst rebuilds systems)
+struct Rebuilt
+    xs::Vector{Symbol}
+end
+const rebuilt_calls = Ref(0)
+@latexrecipe function f(r::Rebuilt)
+    rebuilt_calls[] += 1
+    return Rebuilt(map(identity, r.xs))
+end
+Latexify._latexraw(r::Rebuilt; kwargs...) = join(r.xs, ", ")
+rebuilt_calls[] = 0
+@test latexify(Rebuilt([:a, :b]); env=:raw) == "a, b"
+@test rebuilt_calls[] == 1

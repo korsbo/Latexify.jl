@@ -41,19 +41,22 @@ const MAX_RECIPE_DEPTH = 100
 
 function process_latexify(args...; kwargs...)
     ## Let potential recipes transform the arguments. A recipe may return a value
-    ## that itself has a recipe (#358), so apply them until nothing changes.
-    trail = Type[]
+    ## that itself has a recipe (#358), so apply them until the argument types settle.
+    ## A recipe that returns new values of the same types (e.g. a rebuilt object) is
+    ## applied once, as before: applying it again would just rerun the same recipe.
     converged = false
+    prevtypes = map(typeof, args)
     for _ in 1:MAX_RECIPE_DEPTH
-        push!(trail, length(args) == 1 ? typeof(only(args)) : typeof(args))
         newargs, kwargs = apply_recipe(args...; kwargs...)
-        if newargs === args
+        newtypes = map(typeof, newargs)
+        args = newargs
+        if newtypes == prevtypes
             converged = true
             break
         end
-        args = newargs
+        prevtypes = newtypes
     end
-    converged || throw(RecipeRecursionError(trail))
+    converged || throw(RecipeRecursionError(prevtypes))
 
     ## If the environment is unspecified, use auto inference.
     env = get(kwargs, :env, :auto)

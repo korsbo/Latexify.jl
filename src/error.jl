@@ -7,14 +7,14 @@ function Base.showerror(io::IO, e::NoRecipeException)
     return print(io, "cannot latexify objects of type ", e.type)
 end
 struct RecipeRecursionError <: LatexifyException
-    trail::Vector{Type}
+    argtypes::Tuple
 end
 function Base.showerror(io::IO, e::RecipeRecursionError)
-    n = length(e.trail)
-    shown = e.trail[max(1, end - 5):end]
-    print(io, "latexify recipes did not settle after $n applications; ",
-          "a recipe may return a value that leads back to itself. Last argument types: ",
-          join(shown, " → "))
+    shortname(T) = T isa DataType ? nameof(T) : T
+    print(io, "latexify recipes did not settle after $(Latexify.MAX_RECIPE_DEPTH) applications; ",
+          "recipes keep converting between types (last argument types: ",
+          join(map(shortname, e.argtypes), ", "),
+          "). Check for recipes that return each other's types.")
 end
 struct UnrecognizedExpressionException <: LatexifyException
     ex::Expr
