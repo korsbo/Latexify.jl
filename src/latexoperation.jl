@@ -53,6 +53,7 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
             (precedence(prevOp[i]) < precedence(op) || is_composition(prevOp[i]) || (ex.args[i] isa Complex && !iszero(ex.args[i].re))) && (arg = "\\left( $arg \\right)")
             push!(factors, string(arg))
         end
+        isempty(factors) && return ""
         str = factors[1]
         for (prev, next) in zip(factors[1:end-1], factors[2:end])
             if mult_symbol == ""
@@ -336,11 +337,25 @@ Whether two rendered factors would be misread if multiplied implicitly (by a spa
 `next` starts with a digit or a sign, or is a fraction following a number.
 """
 function needs_explicit_mult(prev::AbstractString, next::AbstractString)
-    s = lstrip(next)
+    s = strip_number_wrapper(lstrip(next))
     isempty(s) && return false
     (isdigit(first(s)) || first(s) in ('-', '+', '.')) && return true
-    return startswith(s, "\\frac") && !isempty(prev) && isdigit(last(rstrip(prev)))
+    (startswith(s, "\\pm") || startswith(s, "\\mp")) && return true
+    # `2 \frac{3}{4}` reads as a mixed number; `2 \frac{x}{3}` and `2 \frac{1}{x}` do not
+    return occursin(NUMERIC_FRACTION, s) && ends_in_number(rstrip(prev))
 end
+
+# `\frac{3}{4}`, also with siunitx `\frac{\num{3}}{\num{4}}`
+const NUMERIC_FRACTION = r"^\\frac\{(?:\\(?:num|qty)\{)?[\d.]+\}?\}\{(?:\\(?:num|qty)\{)?\d"
+
+# siunitx formatting wraps numbers as `\num{…}`/`\qty{…}`; look at the number inside
+function strip_number_wrapper(s::AbstractString)
+    for w in ("\\num{", "\\qty{")
+        startswith(s, w) && return s[length(w)+1:end]
+    end
+    return s
+end
+ends_in_number(p::AbstractString) = !isempty(p) && (isdigit(last(p)) || occursin(r"\\(num|qty)\{[^{}]*\d\}$", p))
 
 """
     is_operation_result(prev)

@@ -90,3 +90,12 @@ output = @test_deprecated latexify(:(x * y); mult_symbol="garbage", cdot=true)
 @test latexify(:(x * (3/4)); env=:raw, mult_symbol="") == raw"x \frac{3}{4}"
 @test latexify(:(2 * sin(x)); env=:raw, mult_symbol="") == raw"2 \sin\left( x \right)"
 @test latexify(:(2 * (x + 1)); env=:raw, mult_symbol="") == raw"2 \left( x + 1 \right)"
+@test latexify(:(2 * (x/3)); env=:raw, mult_symbol="") == raw"2 \frac{x}{3}"
+@test latexify(:(3 * (1/x)); env=:raw, mult_symbol="") == raw"3 \frac{1}{x}"
+@test latexify(:(2 * ±(1)); env=:raw, mult_symbol="") == raw"2 \cdot \pm 1"
+@test latexify(:(2 * 3); env=:raw, mult_symbol="", fmt=SiunitxNumberFormatter()) == raw"\num{2} \cdot \num{3}"
+@test latexify(:(2 * (3/4)); env=:raw, mult_symbol="", fmt=SiunitxNumberFormatter()) == raw"\num{2} \cdot \frac{\num{3}}{\num{4}}"
+@test latexify(:(2x); env=:raw, mult_symbol="", fmt=SiunitxNumberFormatter()) == raw"\num{2} x"
+# A product with no factors renders empty for any multiplication symbol
+@test latexify(:(*()); env=:raw, mult_symbol="") == ""
+@test latexify(:(*()); env=:raw) == ""
