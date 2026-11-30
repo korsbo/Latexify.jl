@@ -97,7 +97,7 @@ _mdtable(v::AbstractArray...; kwargs...) = _mdtable(safereduce(hcat, v); kwargs.
 _mdtable(d::AbstractDict; kwargs...) = _mdtable(collect(keys(d)), collect(values(d)); kwargs...)
 _mdtable(arg::Tuple; kwargs...) = _mdtable(safereduce(hcat, [collect(i) for i in arg]); kwargs...)
 
-get_header_rule(::Nothing) = "-------"
+get_header_rule(::Nothing) = "------:"  # explicit right-alignment; Julia <1.15 Markdown treated unaligned columns as right-aligned
 function get_header_rule(adjustment::Symbol)
     adjustment === :c && return ":----:"
     adjustment === :l && return ":-----"
