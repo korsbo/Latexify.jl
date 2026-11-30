@@ -6,6 +6,16 @@ end
 function Base.showerror(io::IO, e::NoRecipeException)
     return print(io, "cannot latexify objects of type ", e.type)
 end
+struct RecipeRecursionError <: LatexifyException
+    argtypes::Tuple
+end
+function Base.showerror(io::IO, e::RecipeRecursionError)
+    shortname(T) = T isa DataType ? nameof(T) : T
+    print(io, "latexify recipes did not settle after $(Latexify.MAX_RECIPE_DEPTH) applications; ",
+          "recipes keep converting between types (last argument types: ",
+          join(map(shortname, e.argtypes), ", "),
+          "). Check for recipes that return each other's types.")
+end
 struct UnrecognizedExpressionException <: LatexifyException
     ex::Expr
 end
