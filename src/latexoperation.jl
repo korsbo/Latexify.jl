@@ -132,6 +132,13 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
         end
     end
 
+    if op == :∘
+        # The operands of a function composition are functions: name them like functions
+        for i in 2:length(args)
+            ex.args[i] isa Symbol && (args[i] = get(functions, ex.args[i], operator_name(ex.args[i]; kwargs...)))
+        end
+    end
+
     if op in keys(binary_operators) && length(args) == 3
         str = ""
         if (precedence(prevOp[2]) < precedence(op)) ||
@@ -214,6 +221,8 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
     end
 
     if ex.head == :call
+        # Calling the result of an operation, e.g. `(f ∘ g)(x)`
+        prevOp[1] in keys(binary_operators) && (opname = "\\left( $op \\right)")
         if length(args) == 1
             return "$opname()"
         elseif args[2] isa String && occursin("=", args[2])
