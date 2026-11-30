@@ -230,3 +230,61 @@ end
 @test latexify(NothingThing(); keyword=:nothing) == raw"$b$"
 
 
+
+# A recipe returning a value that itself has a recipe works in every env (#358)
+struct NestedFloat
+    x::Float64
+end
+@latexrecipe function f(nf::NestedFloat)
+    fmt --> "%.4e"
+    return nf.x
+end
+struct NestedFloatWrapper
+    x::NestedFloat
+end
+@latexrecipe function f(w::NestedFloatWrapper)
+    return w.x
+end
+@test latexify(NestedFloatWrapper(NestedFloat(3.3894792)); env=:raw) == "3.3895e+00"
+@test latexify(NestedFloatWrapper(NestedFloat(3.3894792)); env=:inline) == raw"$3.3895e+00$"
+
+struct NestedEquations
+    d::Dict{Symbol,Any}
+end
+@latexrecipe function f(e::NestedEquations)
+    return e.d
+end
+struct NestedEquationsWrapper
+    e::NestedEquations
+end
+@latexrecipe function f(w::NestedEquationsWrapper)
+    return w.e
+end
+@test latexify(NestedEquationsWrapper(NestedEquations(Dict{Symbol,Any}(:y => :(2x)))); env=:align) ==
+    latexify(Dict{Symbol,Any}(:y => :(2x)); env=:align)
+
+# Recipes that never settle throw an informative error instead of looping or failing elsewhere
+struct PingRecipe end
+struct PongRecipe end
+@latexrecipe function f(::PingRecipe)
+    return PongRecipe()
+end
+@latexrecipe function f(::PongRecipe)
+    return PingRecipe()
+end
+@test_throws Latexify.RecipeRecursionError latexify(PingRecipe())
+@test occursin("PingRecipe", sprint(showerror, Latexify.RecipeRecursionError((PingRecipe,))))
+
+# A recipe returning a new value of its own type is applied once, not looped (Catalyst rebuilds systems)
+struct Rebuilt
+    xs::Vector{Symbol}
+end
+const rebuilt_calls = Ref(0)
+@latexrecipe function f(r::Rebuilt)
+    rebuilt_calls[] += 1
+    return Rebuilt(map(identity, r.xs))
+end
+Latexify._latexraw(r::Rebuilt; kwargs...) = join(r.xs, ", ")
+rebuilt_calls[] = 0
+@test latexify(Rebuilt([:a, :b]); env=:raw) == "a, b"
+@test rebuilt_calls[] == 1
