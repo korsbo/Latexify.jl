@@ -7,5 +7,5 @@ PkgBenchmark = "32113eaa-f34f-5b0d-bd6c-c81e245fc73d"
 [compat]
 BenchmarkCI = "0.1.9"
 BenchmarkTools = "1.8.0"
-Latexify = "0.16.12"
+Latexify = "0.16.12, 0.17"
 PkgBenchmark = "0.2.15"
