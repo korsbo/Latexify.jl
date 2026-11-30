@@ -441,8 +441,14 @@ end
 @test latexify(:(x₁^2); env=:raw) == raw"x_1^{2}"
 @test latexify(:($(1e6)^(1/5)); env=:raw, fmt=FancyNumberFormatter(5)) == raw"\left( 1 \cdot 10^{6} \right)^{\frac{1}{5}}"
 @test latexify(:(2^3); env=:raw) == raw"2^{3}"
-# A unicode script and an underscore within one symbol need symbol normalization (#332)
-@test_broken latexify(:(θ₁_max); env=:raw) != raw"\theta_1_{max}"
+# A unicode subscript and an underscore subscript within one symbol share the slot (#357)
+@test latexify(:(θ₁_max); env=:raw) == raw"\theta_{1,max}"
+@test latexify(:(x₁₂_a); env=:raw) == raw"x_{1 2,a}"
+@test latexify(:(f₁_a(x)); env=:raw) == raw"f_{1,a}\left( x \right)"
+@test latexify(:(θ₁_max[2]); env=:raw, index=:subscript) == raw"\left( \theta_{1,max} \right)_{2}"
+@test latexify(:(θ₁_max); env=:raw, snakecase=true) == raw"\theta_1\_max"
+@test latexify(:(x₁₂); env=:raw) == raw"x_{1 2}"
+@test latexify(:abc_x_y; env=:raw) == raw"abc_{x\_y}"
 
 # Function composition as an infix operator (#352)
 @test latexify(:((fun1 ∘ fun2)(x)); env=:raw) == raw"\left( \mathrm{fun1} \circ \mathrm{fun2} \right)\left( x \right)"

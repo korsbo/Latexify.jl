@@ -323,8 +323,32 @@ function convert_subscript(str::String; snakecase=false, function_name=false, kw
         end
         length(subscript_list) == 1 && return string(mainscript)
         subscript = join(subscript_list[2:end], "\\_")
+        # `θ₁_max`: the unicode subscript and the underscore subscript share one slot (#357).
+        # Adjacent unicode subscripts are space-separated (as for `x₁₂`); the underscore
+        # is an explicit separator, so it becomes a comma.
+        mainscript, unicode_subs = split_trailing_unicode_subscripts(mainscript)
+        isempty(unicode_subs) || (subscript = join(unicode_subs, " ") * "," * subscript)
         return "$(mainscript)_{$subscript}"
     end
+end
+
+"""
+    split_trailing_unicode_subscripts(str)
+
+Split trailing unicode subscript characters off `str`: `"θ₁₂"` → `("θ", ["1", "2"])`.
+"""
+function split_trailing_unicode_subscripts(str::AbstractString)
+    subs = String[]
+    s = str
+    while !isempty(s)
+        c = last(s)
+        m = match(r"^\{_(.+)\}$", get(unicodedict, c, ""))
+        m === nothing && break
+        pushfirst!(subs, m.captures[1])
+        s = s[begin:prevind(s, lastindex(s))]
+    end
+    isempty(s) && return str, String[]  # a name that is all subscripts: leave it alone
+    return s, subs
 end
 
 convert_subscript(sym::Symbol; kwargs...) = convert_subscript(string(sym); kwargs...)
