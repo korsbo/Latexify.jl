@@ -106,5 +106,22 @@ pdf_file = render(L"x^2"; open=false) # should now not throw
 @test_throws Latexify.LatexifyRenderError render(L"x^2^3"; open=false)
 
 # Check that Ghostscript render works. If it did, no error
+@test Latexify.GHOSTSCRIPT_CMD[] === nothing
+# Without Ghostscript_jll: GHOSTSCRIPT env var, then PATH, then an informative error
+withenv("GHOSTSCRIPT" => "/custom/gs") do
+    @test Latexify._ghostscript_cmd() == `/custom/gs`
+end
+withenv("GHOSTSCRIPT" => nothing, "PATH" => "") do
+    @test_throws ArgumentError Latexify._ghostscript_cmd()
+end
+using Ghostscript_jll
+@test Latexify.GHOSTSCRIPT_CMD[] === Ghostscript_jll.gs
+# The env var takes precedence over the loaded jll
+withenv("GHOSTSCRIPT" => "/custom/gs") do
+    @test Latexify._ghostscript_cmd() == `/custom/gs`
+end
+withenv("GHOSTSCRIPT" => nothing) do
+    @test Latexify._ghostscript_cmd() == Ghostscript_jll.gs()
+end
 png_return = render(L"x^2", MIME("image/png"); open=false)
 @test isnothing(png_return) # unlike PDF output, returns nothing
