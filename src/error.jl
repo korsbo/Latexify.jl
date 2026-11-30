@@ -6,6 +6,16 @@ end
 function Base.showerror(io::IO, e::NoRecipeException)
     return print(io, "cannot latexify objects of type ", e.type)
 end
+struct RecipeRecursionError <: LatexifyException
+    trail::Vector{Type}
+end
+function Base.showerror(io::IO, e::RecipeRecursionError)
+    n = length(e.trail)
+    shown = e.trail[max(1, end - 5):end]
+    print(io, "latexify recipes did not settle after $n applications; ",
+          "a recipe may return a value that leads back to itself. Last argument types: ",
+          join(shown, " → "))
+end
 struct UnrecognizedExpressionException <: LatexifyException
     ex::Expr
 end

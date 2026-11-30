@@ -262,3 +262,15 @@ end
 end
 @test latexify(NestedEquationsWrapper(NestedEquations(Dict{Symbol,Any}(:y => :(2x)))); env=:align) ==
     latexify(Dict{Symbol,Any}(:y => :(2x)); env=:align)
+
+# Recipes that never settle throw an informative error instead of looping or failing elsewhere
+struct PingRecipe end
+struct PongRecipe end
+@latexrecipe function f(::PingRecipe)
+    return PongRecipe()
+end
+@latexrecipe function f(::PongRecipe)
+    return PingRecipe()
+end
+@test_throws Latexify.RecipeRecursionError latexify(PingRecipe())
+@test occursin("PingRecipe → PongRecipe", sprint(showerror, Latexify.RecipeRecursionError([PingRecipe, PongRecipe])))
