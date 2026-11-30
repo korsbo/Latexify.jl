@@ -443,3 +443,20 @@ end
 @test latexify(:(2^3); env=:raw) == raw"2^{3}"
 # A unicode script and an underscore within one symbol need symbol normalization (#332)
 @test_broken latexify(:(θ₁_max); env=:raw) != raw"\theta_1_{max}"
+
+# Function composition as an infix operator (#352)
+@test latexify(:((fun1 ∘ fun2)(x)); env=:raw) == raw"\left( \mathrm{fun1} \circ \mathrm{fun2} \right)\left( x \right)"
+@test latexify(:(f ∘ g); env=:raw) == raw"f \circ g"
+@test latexify(:(f ∘ g ∘ h); env=:raw) == raw"f \circ g \circ h"
+@test latexify(:(f ∘ (g ∘ h)); env=:raw) == raw"f \circ \left( g \circ h \right)"
+@test latexify(:((f ∘ g)(x, y)); env=:raw) == raw"\left( f \circ g \right)\left( x, y \right)"
+@test latexify(:((sin ∘ cos)(x)); env=:raw) == raw"\left( \sin \circ \cos \right)\left( x \right)"
+@test latexify(:((f + g)(x)); env=:raw) == raw"\left( f + g \right)\left( x \right)"
+@test latexify(:((f .∘ g)(x)); env=:raw) == raw"\left( f \circ g \right)\left( x \right)"
+@test latexify(:((f ∘ g)[1]); env=:raw) == raw"\left( f \circ g \right)\left[1\right]"
+@test latexify(:((f ∘ g)[1]); env=:raw, index=:subscript) == raw"\left( f \circ g \right)_{1}"
+@test latexify(:(a * (f ∘ g)); env=:raw) == raw"a \cdot \left( f \circ g \right)"
+@test latexify(:((a * f) ∘ g); env=:raw) == raw"a \cdot f \circ g"
+@test latexify(:((f ∘ g)'); env=:raw) == raw"\left( f \circ g \right)'"
+@test latexify(:(-(f ∘ g)); env=:raw) == raw" - \left( f \circ g \right)"
+@test latexify(:((f_1 ∘ g)(x)); env=:raw) == raw"\left( f_{1} \circ g \right)\left( x \right)"

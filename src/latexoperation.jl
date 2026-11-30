@@ -49,7 +49,8 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
         str=""
         for i ∈ eachindex(args)[2:end]
             arg = args[i]
-            (precedence(prevOp[i]) < precedence(op) || (ex.args[i] isa Complex && !iszero(ex.args[i].re))) && (arg = "\\left( $arg \\right)")
+            # `∘` shares `*`'s precedence, so `a * (f ∘ g)` needs explicit brackets
+            (precedence(prevOp[i]) < precedence(op) || is_composition(prevOp[i]) || (ex.args[i] isa Complex && !iszero(ex.args[i].re))) && (arg = "\\left( $arg \\right)")
             str = string(str, arg)
             i == length(args) || (str *= mult_symbol == "" ? " " : " $mult_symbol ")
         end
@@ -86,7 +87,7 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
                 return " + " * string(args[2])[2:end]
             elseif prevOp[2] == :none && string(args[2])[1] == '+'
                 return " - " * string(args[2])[2:end]
-            elseif precedence(prevOp[2]) ≤ precedence(:-) || (ex.args[2] isa Complex && !iszero(ex.args[2].re))
+            elseif precedence(prevOp[2]) ≤ precedence(:-) || is_composition(prevOp[2]) || (ex.args[2] isa Complex && !iszero(ex.args[2].re))
                 return " - \\left( $(args[2]) \\right)"
             end
             return " - $(args[2])"
@@ -129,6 +130,13 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
         else
             # property or field `f.x`
             return "$(ex.args[1]).$(ex.args[2] isa QuoteNode ? ex.args[2].value : ex.args[2])"
+        end
+    end
+
+    if op == :∘
+        # The operands of a function composition are functions: name them like functions
+        for i in 2:length(args)
+            ex.args[i] isa Symbol && (args[i] = get(functions, ex.args[i], operator_name(ex.args[i]; kwargs...)))
         end
     end
 
@@ -187,6 +195,8 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
     opname = operator_name(op; kwargs...);
 
     if ex.head == :ref
+        # Indexing the result of an operation, e.g. `(f ∘ g)[1]`
+        is_operation_result(prevOp[1]) && (opname = "\\left( $op \\right)")
         if index == :subscript
             if prevOp[1] == :ref
                 container = "\\left( $(op) \\right)"
@@ -214,6 +224,8 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
     end
 
     if ex.head == :call
+        # Calling the result of an operation, e.g. `(f ∘ g)(x)`
+        is_operation_result(prevOp[1]) && (opname = "\\left( $op \\right)")
         if length(args) == 1
             return "$opname()"
         elseif args[2] isa String && occursin("=", args[2])
@@ -228,7 +240,10 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
         return join(ex.args, ", ")
     end
 
-    ex.head == Symbol("'") && return "$(args[1])'"
+    if ex.head == Symbol("'")
+        is_operation_result(prevOp[1]) && return "\\left( $(args[1]) \\right)'"
+        return "$(args[1])'"
+    end
 
     ## Enable the parsing of kwargs in a function definition
     ex.head == :kw && return "$(args[1]) = $(args[2])"
@@ -303,6 +318,16 @@ end
 
 convert_subscript(sym::Symbol; kwargs...) = convert_subscript(string(sym); kwargs...)
 convert_subscript(n::Number; kwargs...) = convert_subscript(string(n); kwargs...)
+
+"""
+    is_operation_result(prev)
+
+Whether `prev` (an entry of `prevOp`) is a binary operation such as `f ∘ g` or `a + b`,
+possibly broadcast (`.∘`), so that calling, indexing or transposing it needs brackets.
+"""
+is_operation_result(prev::Symbol) = Symbol(lstrip(string(prev), '.')) in keys(binary_operators)
+is_operation_result(prev) = false
+is_composition(prev) = prev in (:∘, :.∘)
 
 """
     carries_script(x, script; snakecase=false)
