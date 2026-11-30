@@ -230,3 +230,35 @@ end
 @test latexify(NothingThing(); keyword=:nothing) == raw"$b$"
 
 
+
+# A recipe returning a value that itself has a recipe works in every env (#358)
+struct NestedFloat
+    x::Float64
+end
+@latexrecipe function f(nf::NestedFloat)
+    fmt --> "%.4e"
+    return nf.x
+end
+struct NestedFloatWrapper
+    x::NestedFloat
+end
+@latexrecipe function f(w::NestedFloatWrapper)
+    return w.x
+end
+@test latexify(NestedFloatWrapper(NestedFloat(3.3894792)); env=:raw) == "3.3895e+00"
+@test latexify(NestedFloatWrapper(NestedFloat(3.3894792)); env=:inline) == raw"$3.3895e+00$"
+
+struct NestedEquations
+    d::Dict{Symbol,Any}
+end
+@latexrecipe function f(e::NestedEquations)
+    return e.d
+end
+struct NestedEquationsWrapper
+    e::NestedEquations
+end
+@latexrecipe function f(w::NestedEquationsWrapper)
+    return w.e
+end
+@test latexify(NestedEquationsWrapper(NestedEquations(Dict{Symbol,Any}(:y => :(2x)))); env=:align) ==
+    latexify(Dict{Symbol,Any}(:y => :(2x)); env=:align)

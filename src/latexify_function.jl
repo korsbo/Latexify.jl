@@ -37,9 +37,16 @@ function latexify(args...; kwargs...)
     return result
 end
 
+const MAX_RECIPE_DEPTH = 100
+
 function process_latexify(args...; kwargs...)
-    ## Let potential recipes transform the arguments.
-    args, kwargs = apply_recipe(args...; kwargs...)
+    ## Let potential recipes transform the arguments. A recipe may return a value
+    ## that itself has a recipe (#358), so apply them until nothing changes.
+    for _ in 1:MAX_RECIPE_DEPTH
+        newargs, kwargs = apply_recipe(args...; kwargs...)
+        newargs === args && break
+        args = newargs
+    end
 
     ## If the environment is unspecified, use auto inference.
     env = get(kwargs, :env, :auto)
