@@ -46,13 +46,24 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
         return "\\frac{$(args[2])}{$(args[3])}"
 
     elseif op in [:*]
-        str=""
+        factors = String[]
         for i ∈ eachindex(args)[2:end]
             arg = args[i]
             # `∘` shares `*`'s precedence, so `a * (f ∘ g)` needs explicit brackets
             (precedence(prevOp[i]) < precedence(op) || is_composition(prevOp[i]) || (ex.args[i] isa Complex && !iszero(ex.args[i].re))) && (arg = "\\left( $arg \\right)")
-            str = string(str, arg)
-            i == length(args) || (str *= mult_symbol == "" ? " " : " $mult_symbol ")
+            push!(factors, string(arg))
+        end
+        isempty(factors) && return ""
+        str = factors[1]
+        for (prev, next) in zip(factors[1:end-1], factors[2:end])
+            if mult_symbol == ""
+                # Implicit multiplication must not merge into a different reading (#304):
+                # `2 3` (23), `2 -3` (subtraction), `2 \frac{3}{4}` (mixed number)
+                str *= needs_explicit_mult(prev, next) ? " \\cdot " : " "
+            else
+                str *= " $mult_symbol "
+            end
+            str *= next
         end
         return str
 
@@ -318,6 +329,33 @@ end
 
 convert_subscript(sym::Symbol; kwargs...) = convert_subscript(string(sym); kwargs...)
 convert_subscript(n::Number; kwargs...) = convert_subscript(string(n); kwargs...)
+
+"""
+    needs_explicit_mult(prev, next)
+
+Whether two rendered factors would be misread if multiplied implicitly (by a space):
+`next` starts with a digit or a sign, or is a fraction following a number.
+"""
+function needs_explicit_mult(prev::AbstractString, next::AbstractString)
+    s = strip_number_wrapper(lstrip(next))
+    isempty(s) && return false
+    (isdigit(first(s)) || first(s) in ('-', '+', '.')) && return true
+    (startswith(s, "\\pm") || startswith(s, "\\mp")) && return true
+    # `2 \frac{3}{4}` reads as a mixed number; `2 \frac{x}{3}` and `2 \frac{1}{x}` do not
+    return occursin(NUMERIC_FRACTION, s) && ends_in_number(rstrip(prev))
+end
+
+# `\frac{3}{4}`, also with siunitx `\frac{\num{3}}{\num{4}}`
+const NUMERIC_FRACTION = r"^\\frac\{(?:\\(?:num|qty)\{)?[\d.]+\}?\}\{(?:\\(?:num|qty)\{)?\d"
+
+# siunitx formatting wraps numbers as `\num{…}`/`\qty{…}`; look at the number inside
+function strip_number_wrapper(s::AbstractString)
+    for w in ("\\num{", "\\qty{")
+        startswith(s, w) && return s[length(w)+1:end]
+    end
+    return s
+end
+ends_in_number(p::AbstractString) = !isempty(p) && (isdigit(last(p)) || occursin(r"\\(num|qty)\{[^{}]*\d\}$", p))
 
 """
     is_operation_result(prev)
