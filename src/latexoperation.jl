@@ -46,13 +46,23 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
         return "\\frac{$(args[2])}{$(args[3])}"
 
     elseif op in [:*]
-        str=""
+        factors = String[]
         for i ∈ eachindex(args)[2:end]
             arg = args[i]
             # `∘` shares `*`'s precedence, so `a * (f ∘ g)` needs explicit brackets
             (precedence(prevOp[i]) < precedence(op) || is_composition(prevOp[i]) || (ex.args[i] isa Complex && !iszero(ex.args[i].re))) && (arg = "\\left( $arg \\right)")
-            str = string(str, arg)
-            i == length(args) || (str *= mult_symbol == "" ? " " : " $mult_symbol ")
+            push!(factors, string(arg))
+        end
+        str = factors[1]
+        for (prev, next) in zip(factors[1:end-1], factors[2:end])
+            if mult_symbol == ""
+                # Implicit multiplication must not merge into a different reading (#304):
+                # `2 3` (23), `2 -3` (subtraction), `2 \frac{3}{4}` (mixed number)
+                str *= needs_explicit_mult(prev, next) ? " \\cdot " : " "
+            else
+                str *= " $mult_symbol "
+            end
+            str *= next
         end
         return str
 
@@ -318,6 +328,19 @@ end
 
 convert_subscript(sym::Symbol; kwargs...) = convert_subscript(string(sym); kwargs...)
 convert_subscript(n::Number; kwargs...) = convert_subscript(string(n); kwargs...)
+
+"""
+    needs_explicit_mult(prev, next)
+
+Whether two rendered factors would be misread if multiplied implicitly (by a space):
+`next` starts with a digit or a sign, or is a fraction following a number.
+"""
+function needs_explicit_mult(prev::AbstractString, next::AbstractString)
+    s = lstrip(next)
+    isempty(s) && return false
+    (isdigit(first(s)) || first(s) in ('-', '+', '.')) && return true
+    return startswith(s, "\\frac") && !isempty(prev) && isdigit(last(rstrip(prev)))
+end
 
 """
     is_operation_result(prev)

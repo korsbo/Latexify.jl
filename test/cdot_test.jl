@@ -79,3 +79,14 @@ output = @test_deprecated latexify(:(x * y); mult_symbol="garbage", cdot=false)
 @test output == latexify(:(x * y); mult_symbol="")
 output = @test_deprecated latexify(:(x * y); mult_symbol="garbage", cdot=true)
 @test output == latexify(:(x * y); mult_symbol="\\cdot")
+
+# Implicit multiplication keeps a \cdot where a space would change the reading (#304)
+@test latexify(:(2x + 2*3); env=:raw, mult_symbol="") == raw"2 x + 2 \cdot 3"
+@test latexify(:(x * 2); env=:raw, mult_symbol="") == raw"x \cdot 2"
+@test latexify(:(2 * 3^2); env=:raw, mult_symbol="") == raw"2 \cdot 3^{2}"
+@test latexify(:(2 * x * 3); env=:raw, mult_symbol="") == raw"2 x \cdot 3"
+@test latexify(:(2 * -3); env=:raw, mult_symbol="") == raw"2 \cdot -3"
+@test latexify(:(2 * (3/4)); env=:raw, mult_symbol="") == raw"2 \cdot \frac{3}{4}"
+@test latexify(:(x * (3/4)); env=:raw, mult_symbol="") == raw"x \frac{3}{4}"
+@test latexify(:(2 * sin(x)); env=:raw, mult_symbol="") == raw"2 \sin\left( x \right)"
+@test latexify(:(2 * (x + 1)); env=:raw, mult_symbol="") == raw"2 \left( x + 1 \right)"
