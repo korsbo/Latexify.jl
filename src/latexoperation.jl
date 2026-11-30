@@ -106,7 +106,7 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
             str = get(functions, prevOp[2], "\\$(prevOp[2])")
             return replace(args[2], str => "$(str)^{$(args[3])}")
         end
-        if (prevOp[2] != :none) || (ex.args[2] isa Real && sign(ex.args[2]) == -1) || (ex.args[2] isa Complex && !iszero(ex.args[2].re)) || (ex.args[2] isa Rational)
+        if (prevOp[2] != :none) || carries_script(ex.args[2], '^'; kwargs...) || (ex.args[2] isa Real && sign(ex.args[2]) == -1) || (ex.args[2] isa Complex && !iszero(ex.args[2].re)) || (ex.args[2] isa Rational)
             args[2]="\\left( $(args[2]) \\right)"
         end
         return "$(args[2])^{$(args[3])}"
@@ -190,6 +190,8 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
         if index == :subscript
             if prevOp[1] == :ref
                 container = "\\left( $(op) \\right)"
+            elseif carries_script(op, '_'; kwargs...)
+                container = "\\left( $(opname) \\right)"
             else
                 container = opname
             end
@@ -301,6 +303,22 @@ end
 
 convert_subscript(sym::Symbol; kwargs...) = convert_subscript(string(sym); kwargs...)
 convert_subscript(n::Number; kwargs...) = convert_subscript(string(n); kwargs...)
+
+"""
+    carries_script(x, script; snakecase=false)
+
+Whether `x` will be rendered with a trailing sub- (`script = '_'`) or superscript
+(`script = '^'`), so that attaching another one needs brackets. Decided from the
+input rather than from the rendered string.
+"""
+function carries_script(sym::Symbol, script::Char; snakecase=false, kwargs...)
+    str = string(get(special_symbols, sym, sym))
+    script == '_' && !snakecase && occursin('_', str) && return true
+    return any(c -> startswith(get(unicodedict, c, ""), "{$script"), str)
+end
+carries_script(x::Number, script::Char; fmt=PlainNumberFormatter(), kwargs...) =
+    script == '^' && occursin('^', _latexraw(x; fmt=fmt))
+carries_script(x, script::Char; kwargs...) = false
 
 operator_name(sym; kwargs...) = convert_subscript(sym; kwargs..., function_name=true)
 operator_name(lnn::LineNumberNode;kwargs...) = ""

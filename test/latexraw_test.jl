@@ -431,3 +431,15 @@ raw"\mathrm{reward}\left( p, e, d, t \right) = \begin{cases}
     #@test latexraw(:(∀(x, y))) == raw"x \forall y"
     @test latexraw(:(a => b)) == raw"a \Rightarrow b"
 end
+
+# Attaching a script to something that already carries one (#357, #347)
+@test latexify(:(x₁[2]); env=:raw, index=:subscript) == raw"\left( x_1 \right)_{2}"
+@test latexify(:(x_1[2]); env=:raw, index=:subscript) == raw"\left( x_{1} \right)_{2}"
+@test latexify(:(x_1[2]); env=:raw, index=:subscript, snakecase=true) == raw"x\_1_{2}"
+@test latexify(:(x₁[2]); env=:raw) == raw"x_1\left[2\right]"
+@test latexify(:(x²^2); env=:raw) == raw"\left( x^2 \right)^{2}"
+@test latexify(:(x₁^2); env=:raw) == raw"x_1^{2}"
+@test latexify(:($(1e6)^(1/5)); env=:raw, fmt=FancyNumberFormatter(5)) == raw"\left( 1 \cdot 10^{6} \right)^{\frac{1}{5}}"
+@test latexify(:(2^3); env=:raw) == raw"2^{3}"
+# A unicode script and an underscore within one symbol need symbol normalization (#332)
+@test_broken latexify(:(θ₁_max); env=:raw) != raw"\theta_1_{max}"
