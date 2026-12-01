@@ -30,7 +30,7 @@ tex = read(filename, String)
 \documentclass[varwidth=true]{standalone}
 \usepackage{amssymb}
 \usepackage{amsmath}
-\usepackage[mathtt=sym]{unicode-math}
+\usepackage[mathrm=sym, mathtt=sym]{unicode-math}
 \begin{document}
 {
     \Large
@@ -45,7 +45,7 @@ tex = read(filename, String)
 \documentclass[varwidth=true]{standalone}
 \usepackage{amssymb}
 \usepackage{amsmath}
-\usepackage[mathtt=sym]{unicode-math}
+\usepackage[mathrm=sym, mathtt=sym]{unicode-math}
 \usepackage{mhchem}
 \begin{document}
 {

@@ -3,11 +3,12 @@ add_brackets(ex::Expr, vars) = postwalk(x -> x in vars ? "\\left[ $(convert_subs
 add_brackets(arr::AbstractArray, vars) = [add_brackets(element, vars) for element in arr]
 add_brackets(s::Any, vars) = s
 
-# `unicode-math` sets `\mathtt` in the Latin Modern Mono text font, which has no Greek, so
-# `\mathtt{A.\mu}` (Symbolics' namespaced variables) rendered blank (#348). `mathtt=sym`
-# takes its letters from the math font instead. The other font commands stay text fonts:
-# as math letters, words like `\mathrm{diff}` would lose their ligatures and kerning.
-const UNICODE_MATH = ("unicode-math", "mathtt=sym")
+# `unicode-math` sets `\mathrm` and `\mathtt` in Latin Modern text fonts, which have no
+# Greek, so `\mathtt{A.\mu}` (Symbolics' namespaced variables) and `\mathrm{\mu{}s}`
+# (Unitful's units) rendered with the Greek missing (#348). `=sym` takes their letters from
+# the math font instead. For `\mathrm` this costs ligatures in words such as `\mathrm{diff}`,
+# which we accept to keep units correct. `\mathsf`, `\mathbf` and `\mathit` stay text fonts.
+const UNICODE_MATH = ("unicode-math", "mathrm=sym", "mathtt=sym")
 
 default_packages(s) = vcat(
                            ["amssymb", "amsmath", UNICODE_MATH],
