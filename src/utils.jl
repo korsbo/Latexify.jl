@@ -3,8 +3,15 @@ add_brackets(ex::Expr, vars) = postwalk(x -> x in vars ? "\\left[ $(convert_subs
 add_brackets(arr::AbstractArray, vars) = [add_brackets(element, vars) for element in arr]
 add_brackets(s::Any, vars) = s
 
+# `unicode-math` sets `\mathrm` and `\mathtt` in Latin Modern text fonts, which have no
+# Greek, so `\mathtt{A.\mu}` (Symbolics' namespaced variables) and `\mathrm{\mu{}s}`
+# (Unitful's units) rendered with the Greek missing (#348). `=sym` takes their letters from
+# the math font instead. For `\mathrm` this costs ligatures in words such as `\mathrm{diff}`,
+# which we accept to keep units correct. `\mathsf`, `\mathbf` and `\mathit` stay text fonts.
+const UNICODE_MATH = ("unicode-math", "mathrm=sym", "mathtt=sym")
+
 default_packages(s) = vcat(
-                           ["amssymb", "amsmath", "unicode-math"],
+                           ["amssymb", "amsmath", UNICODE_MATH],
                            occursin("\\ce{", s) ? ["mhchem"] : [],
                            any(x->occursin(prod(x), s), Iterators.product(["\\si", "\\SI", "\\num", "\\qty"], ["{", "range{", "list{", "product{"])) ? ["siunitx"] : [],
                           )
