@@ -59,5 +59,9 @@ l16 = @latexdefine y = π post
 @test l16 == raw"$y = \pi = 3.14$"
 @test y == π
 
+# a property chain is one name (#332)
+nt = (a_1 = 2,)
+@test @latexdefine(nt.a_1) == raw"$nt.a_{1} = 2$"  # 0.16: $nt.a_1 = 2$
+
 @test latexify(:(@hi(x / y))) == replace(
 raw"$\mathrm{@hi}\left( \frac{x}{y} \right)$", "\r\n"=>"\n")
