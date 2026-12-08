@@ -454,7 +454,8 @@ end
     r(ex; kw...) = latexify(ex; env=:raw, kw...)
     # `_` separates subscripts with a comma
     @test r(:(x_1_2)) == raw"x_{1,2}"
-    @test r(:(x__y)) == raw"x_{y}"
+    @test r(:(x__y)) == raw"x_{\_y}"
+    @test r(:(x_)) == raw"x_{}"
     @test r(:(rate_x_y[2]); index=:subscript) == raw"\left( rate_{x,y} \right)_{2}"
     # snakecase escapes only a literal `_`; unicode subscripts stay subscripts (#331)
     @test r(:(a₁); snakecase=true) == raw"a_1"
@@ -474,6 +475,10 @@ end
     @test r(:(x.y[2]); index=:subscript) == raw"x.y_{2}"
     @test r(:(x.y_1[2]); index=:subscript) == raw"\left( x.y_{1} \right)_{2}"
     @test r(:(x.y_1 + 1)) == raw"x.y_{1} + 1"
+    @test r(:(a[1].y_12)) == raw"a\left[1\right].y_{12}"
+    @test r(:(f(x).y_12)) == raw"f\left( x \right).y_{12}"
+    @test r(:(a[1].b_2[3]); index=:subscript) == raw"\left( a_{1}.b_{2} \right)_{3}"
+    @test r(Expr(:ref, "a_1", 2); index=:subscript) == raw"\left( a_1 \right)_{2}"
     # function names are upright when longer than one letter; indexed names are variables
     @test r(:(rate(x))) == raw"\mathrm{rate}\left( x \right)"
     @test r(:(rate₁(x))) == raw"\mathrm{rate}_1\left( x \right)"
@@ -492,7 +497,12 @@ end
     @test r(:(x̂); long_symbol_font="mathrm") == raw"\hat{x}"
     @test r(:is_a_variable; snakecase=true, long_symbol_font="mathrm") == raw"\mathrm{is\_a\_variable}"
     @test r(:(rate(x)); long_symbol_font="mathtt") == raw"\mathrm{rate}\left( x \right)"
+    @test r(:(rate₁_x(y)); snakecase=true) == raw"\mathrm{rate_1\_x}\left( y \right)"
     @test_throws ArgumentError r(:rate; long_symbol_font=true)
+    # operators in comparison chains are not names
+    @test r(:(a .< b .< c); long_symbol_font="mathrm") == r(:(a .< b .< c))
+    @test r(:(a .≤ b .≤ c); long_symbol_font="mathrm") == r(:(a .≤ b .≤ c))
+    @test r(:(a <: b <: c); long_symbol_font="mathrm") == r(:(a <: b <: c))
 end
 
 # Function composition as an infix operator (#352)

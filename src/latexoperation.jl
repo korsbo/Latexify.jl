@@ -139,8 +139,10 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
             # broadcasted function call `f.(x)`
             ex.head = :call
         else
-            # property or field `f.x`
-            return "$(ex.args[1]).$(ex.args[2] isa QuoteNode ? ex.args[2].value : ex.args[2])"
+            # property or field of an expression, `f(x).y_1` (a chain on a name is a `PropertyName`)
+            prop = ex.args[2] isa QuoteNode ? ex.args[2].value : ex.args[2]
+            prop isa Symbol && (prop = render_name(prop; kwargs..., role=:variable, long_symbol_font=nothing))
+            return "$(ex.args[1]).$prop"
         end
     end
 
@@ -172,7 +174,8 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
     ### Check for chained comparison operators
     if ex.head == :comparison
         for argind in 2:2:length(args)
-            arg = args[argind]
+            # The operators are symbols such as `<` or `.≤`: render them as operators, not names
+            arg = ex.args[argind] isa Symbol ? latexraw(ex.args[argind]; kwargs..., long_symbol_font=nothing) : args[argind]
             string(arg)[1] == '.' && (arg = Symbol(string(arg)[2:end]))
             args[argind] = get(comparison_operators, arg, string(arg))
         end
@@ -372,6 +375,9 @@ end
 carries_script(p::PropertyName, script::Char; kwargs...) = carries_script(Symbol(p.name), script; kwargs...)
 carries_script(x::Number, script::Char; fmt=PlainNumberFormatter(), kwargs...) =
     script == '^' && occursin('^', _latexraw(x; fmt=fmt))
+# Already rendered LaTeX, e.g. `a_{1}.b_{2}` in `a[1].b_2[3]`: does it end in a script?
+carries_script(s::AbstractString, script::Char; kwargs...) =
+    occursin(Regex("\\Q$(script)\\E(\\{[^{}]*\\}|[^{}\\s])\$"), s)
 carries_script(x, script::Char; kwargs...) = false
 
 """

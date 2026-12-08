@@ -59,14 +59,13 @@ function render_name(name::AbstractString; role::Symbol=:variable, snakecase=fal
     parts = split(name, UNDERSCORE)
     base, tail = split_unicode_tail(parts[1])
     styled = style_base(base, role, long_symbol_font)
-    subs = filter(!isempty, parts[2:end])
-    if isempty(subs)
-        return finish_name(styled * tail, convert_unicode, safescripts)
-    end
+    subs = parts[2:end]
+    isempty(subs) && return finish_name(styled * tail, convert_unicode, safescripts)
     # Unicode subscripts on the base share the slot with the `_` subscripts (#357):
     # adjacent unicode subscripts are space-separated, `_` is an explicit separator (comma).
     _, unicode_subs = split_trailing_unicode_subscripts(parts[1])
-    sub = join(subs, ",")
+    # Empty parts (`x__y`, `x_`) are not separators: keep them literal, as before 0.17
+    sub = any(isempty, subs) ? join(subs, "\\_") : join(subs, ",")
     isempty(unicode_subs) || (sub = join(unicode_subs, " ") * "," * sub)
     return finish_name("$(styled)_{$sub}", convert_unicode, safescripts)
 end
@@ -85,7 +84,9 @@ end
 
 function style_base(base::AbstractString, role::Symbol, long_symbol_font)
     if role == :function
-        return length(base) > 1 && isascii(base) ? "\\mathrm{$base}" : base
+        # Unicode subscripts inside a snake case name (`rate₁_x`) don't count as letters
+        letters = filter(c -> !startswith(get(unicodedict, c, ""), "{_"), base)
+        return length(letters) > 1 && isascii(letters) ? "\\mathrm{$base}" : base
     end
     isnothing(long_symbol_font) && return base
     return length(Unicode.graphemes(base)) > 1 ? "\\$(long_symbol_font){$base}" : base
