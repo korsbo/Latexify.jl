@@ -42,7 +42,7 @@ Render a variable (`role = :variable`) or function (`role = :function`) name.
 """
 function render_name(name::AbstractString; role::Symbol=:variable, snakecase=false,
                      long_symbol_font=nothing, convert_unicode=true, safescripts=false, kwargs...)
-    long_symbol_font isa Union{Nothing,AbstractString,Symbol} || throw(ArgumentError(
+    (isnothing(long_symbol_font) || (long_symbol_font isa Union{AbstractString,Symbol} && !isempty(string(long_symbol_font)))) || throw(ArgumentError(
         "`long_symbol_font` must be `nothing` or the name of a LaTeX command such as \"mathrm\". Got $(repr(long_symbol_font))"))
     if role == :variable
         sym = Symbol(name)

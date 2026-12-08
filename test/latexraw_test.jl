@@ -517,6 +517,7 @@ end
     # function names are not affected: they are always upright
     @test r(:(rate(x)); long_symbol_font="mathtt") == raw"\mathrm{rate}\left( x \right)"
     @test_throws ArgumentError r(:rate; long_symbol_font=true)
+    @test_throws ArgumentError r(:rate; long_symbol_font="")
     # like any keyword, it can be set by `set_default` or by a recipe, and works in every environment
     set_default(long_symbol_font="mathrm")
     @test r(:(rate + k)) == raw"\mathrm{rate} + k"
@@ -548,6 +549,10 @@ end
     # already rendered LaTeX that ends in a subscript is bracketed when indexed
     @test r(:(a[1].b_2[3]); index=:subscript) == raw"\left( a_{1}.b_{2} \right)_{3}"  # 0.16: a_{{1}.b\_2}_{3}
     @test r(Expr(:ref, "a_1", 2); index=:subscript) == raw"\left( a_1 \right)_{2}"   # 0.16: a_{1}_{2}
+    @test r(:(f(x).ab_c[1]); snakecase=true, index=:subscript) == raw"f\left( x \right).ab\_c_{1}"  # an escaped `\_` is no subscript
+    # ... and so is LaTeX that ends in a superscript, when raised to a power
+    @test r(:(exp.(x)^2)) == raw"\left( e^{x} \right)^{2}"              # 0.16: e^{x}^{2}
+    @test r(Expr(:call, :^, "x^2", 2)) == raw"\left( x^2 \right)^{2}"     # 0.16: x^2^{2}
     # a unicode subscript inside a snake case function name doesn't stop it being upright
     @test r(:(rate₁_x(y)); snakecase=true) == raw"\mathrm{rate_1\_x}\left( y \right)"  # 0.16: rate_1\_x\left( y \right)
     # operators in comparison chains are operators, not names

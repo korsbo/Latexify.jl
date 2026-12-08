@@ -377,7 +377,7 @@ carries_script(x::Number, script::Char; fmt=PlainNumberFormatter(), kwargs...) =
     script == '^' && occursin('^', _latexraw(x; fmt=fmt))
 # Already rendered LaTeX, e.g. `a_{1}.b_{2}` in `a[1].b_2[3]`: does it end in a script?
 carries_script(s::AbstractString, script::Char; kwargs...) =
-    occursin(Regex("\\Q$(script)\\E(\\{[^{}]*\\}|[^{}\\s])\$"), s)
+    occursin(Regex("(?<!\\\\)\\Q$(script)\\E(\\{[^{}]*\\}|[^{}\\s])\$"), s)  # not an escaped `\\_`
 carries_script(x, script::Char; kwargs...) = false
 
 """
