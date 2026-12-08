@@ -59,7 +59,7 @@ array_test = [ex, str]
 @test latexraw(:(@. x / y)) == raw"\frac{x}{y}"
 @test latexraw(:(eps())) == raw"\mathrm{eps}()"
 
-@test latexraw(:y_c_a) == raw"y_{c\_a}"
+@test latexraw(:y_c_a) == raw"y_{c,a}"
 @test latexraw(1.0) == "1.0"
 @test latexraw(1.00) == "1.0"
 @test latexraw(1) == "1"
@@ -89,8 +89,8 @@ array_test = [ex, str]
 @test latexraw(:(f(x))) ==  raw"f\left( x \right)"
 @test latexraw(:(f_a(x))) == raw"f_{a}\left( x \right)"
 @test latexraw(:(fun_a(x))) == raw"\mathrm{fun}_{a}\left( x \right)"
-@test latexraw(:(fun_a_b(x))) == raw"\mathrm{fun}_{a\_b}\left( x \right)"
-@test latexraw(:(fun_ab_c(x))) == raw"\mathrm{fun}_{ab\_c}\left( x \right)"
+@test latexraw(:(fun_a_b(x))) == raw"\mathrm{fun}_{a,b}\left( x \right)"
+@test latexraw(:(fun_ab_c(x))) == raw"\mathrm{fun}_{ab,c}\left( x \right)"
 @test latexraw("x = 4*y") == raw"x = 4 \cdot y"
 @test latexraw(:(sqrt(x))) == raw"\sqrt{x}"
 @test latexraw(:(ssqrt(x))) == raw"\sqrt{x}"
@@ -448,7 +448,52 @@ end
 @test latexify(:(θ₁_max[2]); env=:raw, index=:subscript) == raw"\left( \theta_{1,max} \right)_{2}"
 @test latexify(:(θ₁_max); env=:raw, snakecase=true) == raw"\theta_1\_max"
 @test latexify(:(x₁₂); env=:raw) == raw"x_{1 2}"
-@test latexify(:abc_x_y; env=:raw) == raw"abc_{x\_y}"
+@test latexify(:abc_x_y; env=:raw) == raw"abc_{x,y}"
+
+@testset "names (#332)" begin
+    r(ex; kw...) = latexify(ex; env=:raw, kw...)
+    # `_` separates subscripts with a comma
+    @test r(:(x_1_2)) == raw"x_{1,2}"
+    @test r(:(x__y)) == raw"x_{y}"
+    @test r(:(rate_x_y[2]); index=:subscript) == raw"\left( rate_{x,y} \right)_{2}"
+    # snakecase escapes only a literal `_`; unicode subscripts stay subscripts (#331)
+    @test r(:(a₁); snakecase=true) == raw"a_1"
+    @test r(:(a_b); snakecase=true) == raw"a\_b"
+    @test r(:(is_a_variableₘₐₓ); snakecase=true) == raw"is\_a\_variable_{m a x}"
+    @test r(:((e[10, 10])(x, y)); index=:subscript, safescripts=true, snakecase=true) == raw"e_{10,10}\left( x, y \right)"
+    @test r(:((e[10, 10])(x, y)); index=:subscript, safescripts=true) == raw"e_{10,10}\left( x, y \right)"
+    @test r(:(e[10, 10]); index=:subscript, safescripts=true, snakecase=true) == raw"e_{10,10}"
+    # a property chain is part of the name (#336)
+    @test r(:(x.y)) == raw"x.y"
+    @test r(:(x.y_1)) == raw"x.y_{1}"
+    @test r(:(x.y_12)) == raw"x.y_{12}"
+    @test r(:(x.y₁)) == raw"x.y_1"
+    @test r(:(a.b.c_d)) == raw"a.b.c_{d}"
+    @test r("R_top.d") == raw"R_{top.d}"
+    @test r(:(A.μ)) == raw"A.\mu"
+    @test r(:(x.y[2]); index=:subscript) == raw"x.y_{2}"
+    @test r(:(x.y_1[2]); index=:subscript) == raw"\left( x.y_{1} \right)_{2}"
+    @test r(:(x.y_1 + 1)) == raw"x.y_{1} + 1"
+    # function names are upright when longer than one letter; indexed names are variables
+    @test r(:(rate(x))) == raw"\mathrm{rate}\left( x \right)"
+    @test r(:(rate₁(x))) == raw"\mathrm{rate}_1\left( x \right)"
+    @test r(:(f.g(x))) == raw"\mathrm{f.g}\left( x \right)"
+    @test r(:(f'(x))) == raw"f'\left( x \right)"
+    @test r(:(f ∘ rate)) == raw"f \circ \mathrm{rate}"
+    @test r(:(rate[2]); index=:subscript) == raw"rate_{2}"
+    @test r(:(rate[2])) == raw"rate\left[2\right]"
+    @test r(:(ab_cd(x)); snakecase=true) == raw"\mathrm{ab\_cd}\left( x \right)"
+    @test r(:(time_to_peakₘₐₓ(x)); snakecase=true) == raw"\mathrm{time\_to\_peak}_{m a x}\left( x \right)"
+    # long_symbol_font
+    @test r(:rate) == raw"rate"
+    @test r(:rate; long_symbol_font="mathrm") == raw"\mathrm{rate}"
+    @test r(:(ATP + ADP); long_symbol_font="mathtt") == raw"\mathtt{ATP} + \mathtt{ADP}"
+    @test r(:k_on; long_symbol_font="mathrm") == raw"k_{on}"
+    @test r(:(x̂); long_symbol_font="mathrm") == raw"\hat{x}"
+    @test r(:is_a_variable; snakecase=true, long_symbol_font="mathrm") == raw"\mathrm{is\_a\_variable}"
+    @test r(:(rate(x)); long_symbol_font="mathtt") == raw"\mathrm{rate}\left( x \right)"
+    @test_throws ArgumentError r(:rate; long_symbol_font=true)
+end
 
 # Function composition as an infix operator (#352)
 @test latexify(:((fun1 ∘ fun2)(x)); env=:raw) == raw"\left( \mathrm{fun1} \circ \mathrm{fun2} \right)\left( x \right)"

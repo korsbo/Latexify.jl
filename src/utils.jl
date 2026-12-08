@@ -1,5 +1,5 @@
 
-add_brackets(ex::Expr, vars) = postwalk(x -> x in vars ? "\\left[ $(convert_subscript(x)) \\right]" : x, ex)
+add_brackets(ex::Expr, vars) = postwalk(x -> x in vars ? "\\left[ $(render_name(x)) \\right]" : x, ex)
 add_brackets(arr::AbstractArray, vars) = [add_brackets(element, vars) for element in arr]
 add_brackets(s::Any, vars) = s
 
