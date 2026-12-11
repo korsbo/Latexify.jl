@@ -213,3 +213,13 @@ end
         @test_throws ArgumentError Latexify.save(png, L"x^2"; open=true)
     end
 end
+
+@testset "public names" begin
+    @static if VERSION >= v"1.11.0-DEV.469"
+        @test Base.ispublic(Latexify, :save)
+        @test Base.ispublic(Latexify, :Rendered)
+        @test !Base.isexported(Latexify, :save)
+        @test !Base.isexported(Latexify, :Rendered)
+        @test !Base.ispublic(Latexify, :_compile)
+    end
+end
