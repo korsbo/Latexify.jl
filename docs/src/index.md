@@ -271,9 +271,8 @@ latexify(:(x/y)) |> Latexify.Rendered
 
 A `Rendered` can be shown in two ways, chosen with the `engine` keyword:
 
-- `engine = :mathjax` hands the LaTeX to the display, which typesets it with MathJax. It needs no TeX installation. Notebooks use their own MathJax; the VS Code plot pane loads it from a CDN and so needs a network connection.
+- `engine = :mathjax`, the default, hands the LaTeX to the display, which typesets it with MathJax. It needs no TeX installation. Notebooks use their own MathJax; the VS Code plot pane loads it from a CDN and so needs a network connection.
 - `engine = :latex` compiles the document with LaTeX and offers it as SVG, PNG or PDF. Use it for what MathJax cannot typeset (`siunitx`, `tabular`) or to work offline.
-- `engine = :auto`, the default, offers both and lets the display take the one it prefers. VS Code and Jupyter then use MathJax.
 
 Both functions take the document and command-line keyword arguments of `render` (not `name`, `open` or `callshow`). A `Rendered` compiles the document once per format, when first shown.
 

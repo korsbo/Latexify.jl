@@ -131,7 +131,7 @@ png_return = render(L"x^2", MIME("image/png"); open=false)
 
 @testset "Rendered" begin
     # Each format gets the keywords of the methods on its route
-    r = Latexify.Rendered(L"x^2"; dpi=100, convert=:gs, dvisvgm_flags=`-v 0`, dvilualatex_flags=``, packages=["amsmath"])
+    r = Latexify.Rendered(L"x^2"; engine=:latex, scale=2, dpi=100, convert=:gs, dvisvgm_flags=`-v 0`, dvilualatex_flags=``, packages=["amsmath"])
     doc = Dict{Symbol,Any}(:packages => ["amsmath"])
     @test Latexify._render_kwargs(r, MIME("application/pdf")) == doc
     @test Latexify._render_kwargs(r, MIME("image/png")) == merge(doc, Dict(:dpi => 100, :convert => :gs))
@@ -158,8 +158,8 @@ png_return = render(L"x^2", MIME("image/png"); open=false)
 
     # A format is offered only when its programs are found
     @test showable(MIME("image/svg+xml"), r) == (Sys.which("dvisvgm") !== nothing)
-    @test showable(MIME("image/svg+xml"), Latexify.Rendered(L"x^2"; convert=:pdf2svg)) == (Sys.which("pdf2svg") !== nothing)
-    @test showable(MIME("application/pdf"), Latexify.Rendered(L"x^2"; use_tectonic=false)) == (Sys.which("lualatex") !== nothing)
+    @test showable(MIME("image/svg+xml"), Latexify.Rendered(L"x^2"; engine=:latex, convert=:pdf2svg)) == (Sys.which("pdf2svg") !== nothing)
+    @test showable(MIME("application/pdf"), Latexify.Rendered(L"x^2"; engine=:latex, use_tectonic=false)) == (Sys.which("lualatex") !== nothing)
     withenv("GHOSTSCRIPT" => "/no/such/gs") do
         @test !showable(MIME("image/png"), r)
     end
@@ -167,15 +167,15 @@ png_return = render(L"x^2", MIME("image/png"); open=false)
     # `engine` decides which family of formats is offered
     images = (MIME("image/png"), MIME("application/pdf"))
     typeset = (MIME("text/latex"), MIME("juliavscode/html"), MIME("application/vnd.julia-vscode.plotpane+html"))
-    mathjax = Latexify.Rendered(L"x^2"; engine=:mathjax)
+    mathjax = Latexify.Rendered(L"x^2")
+    @test mathjax.engine === :mathjax
     @test !any(m -> showable(m, mathjax), (images..., MIME("image/svg+xml")))
     @test all(m -> showable(m, mathjax), typeset)
-    latex = Latexify.Rendered(L"x^2"; engine=:latex)
-    @test all(m -> showable(m, latex), images)
-    @test !any(m -> showable(m, latex), typeset)
-    @test r.engine === :auto
-    @test all(m -> showable(m, r), (images..., typeset...))
+    @test all(m -> showable(m, r), images)
+    @test !any(m -> showable(m, r), typeset)
     @test_throws ArgumentError Latexify.Rendered(L"x^2"; engine=:katex)
+    @test_throws ArgumentError Latexify.Rendered(L"x^2"; engine="latex")
+    @test_throws ArgumentError Latexify.Rendered(L"x^2"; scale="big")
 
     # The MathJax route passes the LaTeX on, as is for notebooks and in a page for VS Code
     @test repr(MIME("text/latex"), mathjax) == raw"$x^2$"
@@ -185,10 +185,12 @@ png_return = render(L"x^2", MIME("image/png"); open=false)
     @test occursin("scale: 2", html)
     @test length(collect(eachmatch(r"<script[^>]*src=", html))) == 1
     @test occursin("https://cdn.jsdelivr.net/npm/mathjax@3/", html)
+    # The LaTeX is escaped where HTML would read it as markup
+    @test endswith(sprint(show, MIME("juliavscode/html"), Latexify.Rendered(L"a<b & c")), raw"$a&lt;b &amp; c$")
 
     # A LaTeX error still points to its log
     err = try
-        show(IOBuffer(), MIME("application/pdf"), Latexify.Rendered(L"x^2^3"))
+        show(IOBuffer(), MIME("application/pdf"), Latexify.Rendered(L"x^2^3"; engine=:latex))
     catch e
         e
     end
@@ -203,7 +205,7 @@ end
         @test read(png)[1:4] == UInt8[0x89, 0x50, 0x4e, 0x47]
         # Saving compiles with LaTeX whatever the display engine is
         pdf = joinpath(dir, "equation.pdf")
-        @test Latexify.save(pdf, Latexify.Rendered(L"x^2"; engine=:mathjax)) == pdf
+        @test Latexify.save(pdf, Latexify.Rendered(L"x^2")) == pdf
         @test startswith(read(pdf, String), "%PDF")
         @test readdir(dir) == ["equation.PNG", "equation.pdf"]
         @test_throws ArgumentError Latexify.save(joinpath(dir, "equation.jpg"), L"x^2")

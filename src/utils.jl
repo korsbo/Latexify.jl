@@ -132,7 +132,9 @@ function html_wrap(s::LaTeXString; scale=1.1, kwargs...)
         </script>
         <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
         """
-    return import_str * s.s
+    # The LaTeX goes into the page as text: escape what HTML would read as markup (`a<b`).
+    # MathJax reads the decoded text, so this does not change what is typeset.
+    return import_str * replace(replace(s.s, "&" => "&amp;"), "<" => "&lt;")
 end
 
 # render(s::LaTeXString, mime::MIME"juliavscode/html"; kwargs...) = render(stdout, mime; kwargs...)
@@ -293,14 +295,14 @@ latexify(:(x / y)) |> Latexify.Rendered
 
 There are two ways to turn the string into something to look at, chosen with `engine`:
 
-- `:mathjax`: hand the LaTeX to the display and let MathJax typeset it. This needs no TeX
-  installation. Notebooks get `text/latex` and use their own MathJax; the VS Code plot pane
-  gets an HTML page that loads MathJax from a CDN, so it needs a network connection.
+- `:mathjax` (default): hand the LaTeX to the display and let MathJax typeset it. This
+  needs no TeX installation. Notebooks get `text/latex` and use their own MathJax; the VS
+  Code plot pane gets an HTML page that loads MathJax from a CDN, so it needs a network
+  connection.
 - `:latex`: compile a document with LaTeX and offer it as `image/svg+xml`, `image/png` or
   `application/pdf`. This handles what MathJax cannot (`siunitx`, `tabular`, fonts) and
-  works offline.
-- `:auto` (default): offer both, and let the display take the one it ranks first. VS Code
-  and Jupyter then use MathJax; a display that only shows images gets the compiled one.
+  works offline. A display that asks for every format it can show, as Jupyter does, runs
+  one compile per format.
 
 `kwargs` are the document and command-line keywords of `render` (`command`,
 `documentclass`, `packages`, `preamble`, `debug`, `dpi`, `convert`, `use_tectonic` and the
@@ -335,12 +337,14 @@ const _PNG_CONVERTERS = (:gs, :dvipng)
 const _SVG_CONVERTERS = (:dvisvgm, :pdf2svg)
 const _HTML_KEYS = (:scale,)
 const _RENDERED_KEYS = (_DOCUMENT_KEYS..., _PDF_KEYS..., _DVI_KEYS..., _PNG_KEYS..., _SVG_KEYS..., :convert, _HTML_KEYS...)
-const _ENGINES = (:auto, :mathjax, :latex)
+const _ENGINES = (:mathjax, :latex)
 
-function Rendered(s::LaTeXString; engine::Symbol=:auto, kwargs...)
+function Rendered(s::LaTeXString; engine=:mathjax, kwargs...)
     engine in _ENGINES || throw(ArgumentError(
         "`engine` must be one of $(join(repr.(_ENGINES), ", ")). Got $(repr(engine))"))
     for (key, value) in kwargs
+        key === :scale && !(value isa Real) && throw(ArgumentError(
+            "`scale` must be a number. Got $(repr(value))"))
         key in _RENDERED_KEYS || throw(ArgumentError(
             "`Latexify.Rendered` does not take the keyword argument `$key`. " *
             "It takes: $(join(_RENDERED_KEYS, ", "))."))
@@ -350,8 +354,8 @@ function Rendered(s::LaTeXString; engine::Symbol=:auto, kwargs...)
     return Rendered(s, engine, Dict{Symbol,Any}(kwargs), Dict{String,Vector{UInt8}}(), ReentrantLock())
 end
 
-_compiles(r::Rendered) = r.engine !== :mathjax
-_typesets(r::Rendered) = r.engine !== :latex
+_compiles(r::Rendered) = r.engine === :latex
+_typesets(r::Rendered) = r.engine === :mathjax
 
 const _SVG_MIME = Union{MIME"image/svg",MIME"image/svg+xml"}
 
@@ -440,7 +444,7 @@ const _SAVE_FORMATS = Dict("pdf" => MIME("application/pdf"), "png" => MIME("imag
 
 Compile `s` with LaTeX and write the result to `path`, without displaying or opening
 anything. The format is taken from the extension of `path`: `.pdf`, `.png` or `.svg`.
-Returns `path`.
+Returns `path`. Saving always compiles, whatever the `engine` of a `Rendered`.
 
 `kwargs` are those of `Latexify.Rendered`.
 
