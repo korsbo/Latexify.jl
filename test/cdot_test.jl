@@ -73,12 +73,19 @@ Markdown.md"| $x \cdot \left( y - 1 \right)$ |
 
 
 
-# Deprecation of cdot = ... in favor of mult_symbol = ...
-# (cdot takes precedence over mult_symbol)
-output = @test_deprecated latexify(:(x * y); mult_symbol="garbage", cdot=false)
-@test output == latexify(:(x * y); mult_symbol="")
-output = @test_deprecated latexify(:(x * y); mult_symbol="garbage", cdot=true)
-@test output == latexify(:(x * y); mult_symbol="\\cdot")
+# The `cdot` keyword was removed in 0.17 in favor of `mult_symbol`
+@test_throws ArgumentError latexify(:(x * y); cdot=false)
+@test_throws ArgumentError latexify(:(x * y); cdot=true)
+@test_throws ArgumentError latexify(:x; cdot=false)
+@test_throws ArgumentError latexraw(:(x * y); cdot=false)
+@test_throws ArgumentError set_default(cdot=false)
+@test isempty(get_default())
+struct CdotRecipeTest end
+@latexrecipe function f(::CdotRecipeTest)
+    cdot --> false
+    return :(x * y)
+end
+@test_throws ArgumentError latexify(CdotRecipeTest())
 
 # Implicit multiplication keeps a \cdot where a space would change the reading (#304)
 @test latexify(:(2x + 2*3); env=:raw, mult_symbol="") == raw"2 x + 2 \cdot 3"

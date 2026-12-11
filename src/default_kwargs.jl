@@ -17,6 +17,7 @@ To reset the defaults that you have set, use `reset_default`.
 To see your specified defaults, use `get_default`.
 """
 function set_default(; kwargs...)
+    check_removed_kwargs(kwargs)
     for key in keys(kwargs)
         default_kwargs[key] = kwargs[key]
     end

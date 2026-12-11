@@ -39,6 +39,13 @@ end
 
 const MAX_RECIPE_DEPTH = 100
 
+# `cdot` was deprecated in 0.16.6 and removed in 0.17. Latexify ignores unknown
+# keyword arguments, so without this check `cdot = false` would silently change output.
+check_removed_kwargs(kwargs) = haskey(kwargs, :cdot) && throw(ArgumentError(
+    "The keyword argument `cdot` was removed in Latexify 0.17. " *
+    "Use `mult_symbol = \"\\\\cdot\"` in place of `cdot = true` and " *
+    "`mult_symbol = \"\"` in place of `cdot = false`, also in `set_default` and recipes."))
+
 function process_latexify(args...; kwargs...)
     ## Let potential recipes transform the arguments. A recipe may return a value
     ## that itself has a recipe (#358), so apply them until the argument types settle.
@@ -57,6 +64,8 @@ function process_latexify(args...; kwargs...)
         prevtypes = newtypes
     end
     converged || throw(RecipeRecursionError(prevtypes))
+    ## Checked after the recipes so that a `cdot` set by a recipe is caught too.
+    check_removed_kwargs(kwargs)
 
     ## If the environment is unspecified, use auto inference.
     env = get(kwargs, :env, :auto)
