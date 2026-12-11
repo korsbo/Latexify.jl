@@ -253,6 +253,29 @@ latexify(:(x/y)) |> s -> render(s, MIME("image/png"))
 
 PNG output defaults to using [ghostscript](https://www.ghostscript.com). If Ghostscript isn't installed on your system, `using Ghostscript_jll` provides one. To use a specific executable, set the `GHOSTSCRIPT` environment variable.
 
+### Saving, displaying and choosing the engine
+
+`render` builds a file and shows it in one step. The two halves are also available on their own.
+
+To write a file without displaying or opening anything, use `Latexify.save`. The format follows the file extension (`.pdf`, `.png` or `.svg`):
+
+```julia
+Latexify.save("equation.png", latexify(:(x/y)); dpi=300)
+```
+
+To let a notebook or editor decide how to show the result, wrap the string in `Latexify.Rendered`:
+
+```julia
+latexify(:(x/y)) |> Latexify.Rendered
+```
+
+A `Rendered` can be shown in two ways, chosen with the `engine` keyword:
+
+- `engine = :mathjax`, the default, hands the LaTeX to the display, which typesets it with MathJax. It needs no TeX installation. Notebooks use their own MathJax; the VS Code plot pane loads it from a CDN and so needs a network connection.
+- `engine = :latex` compiles the document with LaTeX and offers it as SVG, PNG or PDF. Use it for what MathJax cannot typeset (`siunitx`, `tabular`) or to work offline.
+
+Both functions take the document and command-line keyword arguments of `render` (not `name`, `open` or `callshow`). A `Rendered` compiles the document once per format, when first shown.
+
 [dvipng](http://www.nongnu.org/dvipng) can also be used by passing the keyword `convert = :dvipng` to `render`. However, this requires a working installation of dvipng. 
 
 SVG output relies on [dvisvgm](https://dvisvgm.de) or alternatively on [pdf2svg](https://github.com/dawbarton/pdf2svg).

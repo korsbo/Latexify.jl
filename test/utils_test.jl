@@ -100,7 +100,10 @@ an error occured while rendering LaTeX: \n\tDouble superscript.
 Check the log file at $logfile for more information"""
 
 @test_throws ArgumentError render(L"x^2"; use_tectonic=true)
+@test Latexify.TECTONIC_CMD[] === nothing
+@test_throws ArgumentError render(L"x^2", MIME("application/pdf"); use_tectonic=true, open=false)
 using tectonic_jll
+@test Latexify.TECTONIC_CMD[] === tectonic_jll.tectonic
 pdf_file = render(L"x^2"; open=false) # should now not throw
 @test isfile(pdf_file)
 @test_throws Latexify.LatexifyRenderError render(L"x^2^3"; open=false)
@@ -125,3 +128,146 @@ withenv("GHOSTSCRIPT" => nothing) do
 end
 png_return = render(L"x^2", MIME("image/png"); open=false)
 @test isnothing(png_return) # unlike PDF output, returns nothing
+
+@testset "Rendered" begin
+    # Each format gets the keywords of the methods on its route
+    r = Latexify.Rendered(L"x^2"; engine=:latex, scale=2, dpi=100, convert=:gs, dvisvgm_flags=`-v 0`, dvilualatex_flags=``, packages=["amsmath"])
+    doc = Dict{Symbol,Any}(:packages => ["amsmath"])
+    @test Latexify._render_kwargs(r, MIME("application/pdf")) == doc
+    @test Latexify._render_kwargs(r, MIME("image/png")) == merge(doc, Dict(:dpi => 100, :convert => :gs))
+    @test Latexify._render_kwargs(r, MIME("image/svg")) == merge(doc, Dict(:dvisvgm_flags => `-v 0`))
+    @test Latexify._render_kwargs(r, MIME("image/svg+xml")) == Latexify._render_kwargs(r, MIME("image/svg"))
+    dvi = Latexify.Rendered(L"x^2"; convert=:dvipng, dvilualatex_flags=``, lualatex_flags=``, use_tectonic=true)
+    @test Latexify._render_kwargs(dvi, MIME("image/png")) == Dict{Symbol,Any}(:convert => :dvipng, :dvilualatex_flags => ``)
+    @test_throws ArgumentError Latexify.Rendered(L"x^2"; dip=100)
+    @test_throws ArgumentError Latexify.Rendered(L"x^2"; open=true)
+    @test_throws ArgumentError Latexify.Rendered(L"x^2"; convert=:no_such_program)
+
+    @test sprint(show, r) == "Latexify.Rendered(L\"\$x^2\$\")"
+    @test showable(MIME("application/pdf"), r)
+    @test showable(MIME("image/png"), r)
+    pdf = sprint(show, MIME("application/pdf"), r)
+    @test startswith(pdf, "%PDF")
+    png = let io = IOBuffer()
+        show(io, MIME("image/png"), r)
+        take!(io)
+    end
+    @test png[1:8] == UInt8[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    # Shown again, the kept bytes are reused
+    @test r.cache["png"] === Latexify._rendered_bytes(r, MIME("image/png"), "png")
+
+    # A format is offered only when its programs are found
+    @test showable(MIME("image/svg+xml"), r) == (Sys.which("dvisvgm") !== nothing)
+    @test showable(MIME("image/svg+xml"), Latexify.Rendered(L"x^2"; engine=:latex, convert=:pdf2svg)) == (Sys.which("pdf2svg") !== nothing)
+    @test showable(MIME("application/pdf"), Latexify.Rendered(L"x^2"; engine=:latex, use_tectonic=false)) == (Sys.which("lualatex") !== nothing)
+    withenv("GHOSTSCRIPT" => "/no/such/gs") do
+        @test !showable(MIME("image/png"), r)
+    end
+
+    # `engine` decides which family of formats is offered
+    images = (MIME("image/png"), MIME("application/pdf"))
+    typeset = (MIME("text/latex"), MIME("juliavscode/html"), MIME("application/vnd.julia-vscode.plotpane+html"))
+    mathjax = Latexify.Rendered(L"x^2")
+    @test mathjax.engine === :mathjax
+    @test !any(m -> showable(m, mathjax), (images..., MIME("image/svg+xml")))
+    @test all(m -> showable(m, mathjax), typeset)
+    @test all(m -> showable(m, r), images)
+    @test !any(m -> showable(m, r), typeset)
+    @test_throws ArgumentError Latexify.Rendered(L"x^2"; engine=:katex)
+    @test_throws ArgumentError Latexify.Rendered(L"x^2"; engine="latex")
+    @test_throws ArgumentError Latexify.Rendered(L"x^2"; scale="big")
+
+    # The MathJax route passes the LaTeX on, as is for notebooks and in a page for VS Code
+    @test repr(MIME("text/latex"), mathjax) == raw"$x^2$"
+    html = sprint(show, MIME("application/vnd.julia-vscode.plotpane+html"), Latexify.Rendered(L"x^2"; scale=2))
+    @test html == sprint(show, MIME("juliavscode/html"), Latexify.Rendered(L"x^2"; scale=2))
+    @test endswith(html, raw"$x^2$")
+    @test occursin("scale: 2", html)
+    @test length(collect(eachmatch(r"<script[^>]*src=", html))) == 1
+    @test occursin("https://cdn.jsdelivr.net/npm/mathjax@3/", html)
+    # The LaTeX is escaped where HTML would read it as markup
+    @test endswith(sprint(show, MIME("juliavscode/html"), Latexify.Rendered(L"a<b & c")), raw"$a&lt;b &amp; c$")
+
+    # A LaTeX error still points to its log
+    err = try
+        show(IOBuffer(), MIME("application/pdf"), Latexify.Rendered(L"x^2^3"; engine=:latex))
+    catch e
+        e
+    end
+    @test err isa Latexify.LatexifyRenderError
+    @test occursin("Double superscript", sprint(showerror, err))
+end
+
+@testset "save" begin
+    mktempdir() do dir
+        png = joinpath(dir, "equation.PNG")
+        @test Latexify.save(png, L"x^2"; dpi=100) == png
+        @test read(png)[1:4] == UInt8[0x89, 0x50, 0x4e, 0x47]
+        # Saving compiles with LaTeX whatever the display engine is
+        pdf = joinpath(dir, "equation.pdf")
+        @test Latexify.save(pdf, Latexify.Rendered(L"x^2")) == pdf
+        @test startswith(read(pdf, String), "%PDF")
+        @test readdir(dir) == ["equation.PNG", "equation.pdf"]
+        @test_throws ArgumentError Latexify.save(joinpath(dir, "equation.jpg"), L"x^2")
+        @test_throws ArgumentError Latexify.save(joinpath(dir, "equation"), L"x^2")
+        @test_throws ArgumentError Latexify.save(png, L"x^2"; open=true)
+    end
+end
+
+@testset "dvisvgm probe" begin
+    pdf = Latexify._probe_pdf()
+    @test startswith(String(copy(pdf)), "%PDF-1.4")
+    # The cross-reference table must point at the objects, or readers have to repair the file.
+    text = String(copy(pdf))
+    xref = parse(Int, match(r"startxref\n(\d+)", text)[1])
+    @test text[xref+1:xref+4] == "xref"
+    for (i, m) in enumerate(eachmatch(r"(\d{10}) 00000 n", text))
+        offset = parse(Int, m[1])
+        @test startswith(text[offset+1:end], "$i 0 obj")
+    end
+    gs = Sys.which("gs")
+    if gs !== nothing
+        mktempdir() do dir
+            write(joinpath(dir, "probe.pdf"), pdf)
+            out = IOBuffer()
+            run(pipeline(`$gs -q -dNOPAUSE -dBATCH -sDEVICE=nullpage $(joinpath(dir, "probe.pdf"))`; stdout=out, stderr=out))
+            @test isempty(take!(out))  # no repair warnings
+        end
+    end
+
+    @test !Latexify._converts_pdf(`latexify-no-such-program --pdf`)
+    if Sys.isunix()
+        # Exits non-zero, and exits zero without writing anything: both mean "cannot".
+        @test !Latexify._converts_pdf(`false`)
+        @test !Latexify._converts_pdf(`true`)
+        mktempdir() do dir
+            # Stands in for a working converter: copies its first argument to the one after `-o`.
+            script = joinpath(dir, "convert.sh")
+            write(script, "#!/bin/sh\ncp \"\$1\" \"\$3\"\n")
+            chmod(script, 0o755)
+            @test Latexify._converts_pdf(`$script`)
+            rm(script)
+            @test Latexify._converts_pdf(`$script`)  # answered from the cache
+        end
+    end
+end
+
+@testset "intermediate files" begin
+    before = Set(readdir(tempdir()))
+    mktempdir() do dir
+        Latexify.save(joinpath(dir, "a.png"), L"x^2")
+        @test readdir(dir) == ["a.png"]
+    end
+    left = filter(f -> endswith(f, ".pdf") || endswith(f, ".dvi"), setdiff(Set(readdir(tempdir())), before))
+    @test isempty(left)
+end
+
+@testset "public names" begin
+    @static if VERSION >= v"1.11.0-DEV.469"
+        @test Base.ispublic(Latexify, :save)
+        @test Base.ispublic(Latexify, :Rendered)
+        @test !Base.isexported(Latexify, :save)
+        @test !Base.isexported(Latexify, :Rendered)
+        @test !Base.ispublic(Latexify, :_compile)
+    end
+end

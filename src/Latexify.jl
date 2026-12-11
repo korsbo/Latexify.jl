@@ -23,6 +23,12 @@ export latexequation, latexarray, latexalign, latexraw, latexinline, latextabula
 
 export StyledNumberFormatter, FancyNumberFormatter, SiunitxNumberFormatter
 
+# Part of the API, but not exported: call them as `Latexify.save` and `Latexify.Rendered`.
+# `public` is syntax from Julia 1.11 on, so it is kept away from older parsers.
+@static if VERSION >= v"1.11.0-DEV.469"
+    eval(Meta.parse("public save, Rendered"))
+end
+
 COPY_TO_CLIPBOARD = false
 function copy_to_clipboard(x::Bool)
     global COPY_TO_CLIPBOARD = x
