@@ -51,17 +51,17 @@ function _compile(s::LaTeXString, cmd::Cmd, ext::String;
     use_tectonic && throw(ArgumentError("`use_tectonic` requires the `tectonic_jll` package"))
     name = abspath(name)
     mktempdir() do source_dir
-        cd(source_dir) do
-            _writetex(s; name="main", kw...)
-            debug || (cmd = pipeline(cmd, devnull))
-            try
-                run(cmd)
-            catch err
-                isa(err, ProcessFailedException) || rethrow(err)
-                isfile("$source_dir/main.log") || rethrow(LatexifyRenderError(""))
-                mv("$source_dir/main.log", "$name.log"; force=true)
-                rethrow(LatexifyRenderError("$name.log"))
-            end
+        _writetex(s; name=joinpath(source_dir, "main"), kw...)
+        # Run in `source_dir` without `cd`, which would change the directory of the whole process.
+        cmd = Cmd(cmd; dir=source_dir)
+        debug || (cmd = pipeline(cmd, devnull))
+        try
+            run(cmd)
+        catch err
+            isa(err, ProcessFailedException) || rethrow(err)
+            isfile("$source_dir/main.log") || rethrow(LatexifyRenderError(""))
+            mv("$source_dir/main.log", "$name.log"; force=true)
+            rethrow(LatexifyRenderError("$name.log"))
         end
         mv("$source_dir/main.$ext", "$name.$ext"; force=true)
     end
@@ -92,7 +92,10 @@ end
     render(::LaTeXString[, ::MIME"mime"]; debug=false, name=tempname(), command="\\Large", callshow=true, open=true)
 
 Display a standalone document with the given input. Supported MIME-type strings are
-"application/pdf" (default), "application/x-dvi", "image/png" and "image/svg".
+"application/pdf" (default), "application/x-dvi", "image/png" and "image/svg+xml"
+(or "image/svg").
+
+To let a notebook or editor choose the format instead, see `Latexify.Rendered`.
 """
 render(s::LaTeXString; kwargs...) = render(s, best_displayable(); kwargs...)
 
@@ -126,8 +129,6 @@ function html_wrap(s::LaTeXString; scale=1.1, kwargs...)
                 }
             };
         </script>
-        <script src="/js/mathjax/tex-chtml.js" id="MathJax-script" async></script>
-        <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
         <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
         """
     return import_str * s.s
@@ -142,7 +143,22 @@ render(s::LaTeXString, mime::MIME"juliavscode/html"; kwargs...) = display(mime, 
 # if callshow && displayable(MIME("application/pdf"))
 #     display(MIME("application/pdf"), read("$name.pdf"))
 # end
-render(s::LaTeXString, ::MIME"application/pdf"; lualatex_flags=``, kw...) = _compile(s, `lualatex --interaction=nonstopmode $lualatex_flags main.tex`, "pdf"; kw...)
+# Set to `tectonic_jll.tectonic` by `TectonicExt` when tectonic_jll is loaded.
+const TECTONIC_CMD = Ref{Union{Nothing,Function}}(nothing)
+
+function render(s::LaTeXString, ::MIME"application/pdf";
+        use_tectonic=TECTONIC_CMD[] !== nothing,
+        tectonic_flags=``,
+        lualatex_flags=``,
+        kw...
+    )
+    if use_tectonic
+        tectonic = TECTONIC_CMD[]
+        tectonic === nothing && throw(ArgumentError("`use_tectonic` requires the `tectonic_jll` package"))
+        return _compile(s, `$(tectonic()) --keep-logs $tectonic_flags main.tex`, "pdf"; kw...)
+    end
+    return _compile(s, `lualatex --interaction=nonstopmode $lualatex_flags main.tex`, "pdf"; kw...)
+end
 
 # `display(MIME("application/x-dvi")` is generally not defined even though
 # `displayable(MIME("application/x-dvi")` returns `true`.
@@ -256,6 +272,95 @@ function render(s::LaTeXString, mime::MIME"image/svg";
 
     return nothing
 end
+
+# `image/svg+xml` is the registered MIME type; `image/svg` is kept for existing callers.
+render(s::LaTeXString, ::MIME"image/svg+xml"; kw...) = render(s, MIME("image/svg"); kw...)
+
+"""
+    Latexify.Rendered(s::LaTeXString; kwargs...)
+
+A rendering of `s` that displays as an image wherever images can be shown.
+
+Where `render` picks an output format and opens a viewer itself, a `Rendered` leaves that
+to the display: it has `show` methods for `image/svg+xml`, `image/png` and
+`application/pdf`, so the VS Code plot pane, Jupyter, Pluto or Documenter each ask for the
+format they support. The document is compiled when it is shown, once per format.
+
+`kwargs` are those of `render` (for example `dpi`, `packages`, `documentclass`).
+
+```julia
+latexify(:(x / y)) |> Latexify.Rendered
+```
+
+A format is only offered (`showable`) when the programs it needs are available: a TeX
+engine (`tectonic_jll` loaded, or `lualatex` on the `PATH`), and for PNG and SVG also the
+converter (Ghostscript, or `dvisvgm`/`pdf2svg`).
+"""
+struct Rendered
+    s::LaTeXString
+    kwargs::Dict{Symbol,Any}
+    cache::Dict{String,Vector{UInt8}}
+end
+Rendered(s::LaTeXString; kwargs...) = Rendered(s, Dict{Symbol,Any}(kwargs), Dict{String,Vector{UInt8}}())
+
+# `render`'s methods each accept only their own keywords, while a `Rendered` may be shown in
+# any format: pass each method what it understands and drop the rest.
+const _PNG_KEYS = (:dpi, :ghostscript_flags, :dvipng_flags)
+const _SVG_KEYS = (:dvisvgm_flags, :pdf2svg_flags)
+const _PNG_CONVERTERS = (:gs, :dvipng)
+const _SVG_CONVERTERS = (:dvisvgm, :pdf2svg)
+
+function _render_kwargs(r::Rendered, mime::MIME)
+    other, converters =
+        mime isa MIME"image/png" ? (_SVG_KEYS, _PNG_CONVERTERS) :
+        mime isa MIME"image/svg" ? (_PNG_KEYS, _SVG_CONVERTERS) :
+        ((_PNG_KEYS..., _SVG_KEYS...), ())
+    return filter(r.kwargs) do (key, value)
+        key === :convert ? value in converters : key ∉ other && key ∉ (:name, :open, :callshow)
+    end
+end
+
+function _rendered_bytes(r::Rendered, mime::MIME, ext::String)
+    get!(r.cache, ext) do
+        mktempdir() do dir
+            name = joinpath(dir, "rendered")
+            # `callshow` is not a keyword of the PDF method.
+            quiet = mime isa MIME"application/pdf" ? (; open=false) : (; open=false, callshow=false)
+            render(r.s, mime; _render_kwargs(r, mime)..., name=name, quiet...)
+            read("$name.$ext")
+        end
+    end
+end
+
+_has_tex_engine(r::Rendered) =
+    get(r.kwargs, :use_tectonic, TECTONIC_CMD[] !== nothing) ? TECTONIC_CMD[] !== nothing :
+    Sys.which("lualatex") !== nothing
+
+function _has_ghostscript()
+    try
+        _ghostscript_cmd()
+        return true
+    catch err
+        err isa ArgumentError || rethrow()
+        return false
+    end
+end
+
+Base.showable(::MIME"application/pdf", r::Rendered) = _has_tex_engine(r)
+function Base.showable(::MIME"image/png", r::Rendered)
+    # The `:dvipng` route goes through DVI, which tectonic does not produce.
+    get(r.kwargs, :convert, :gs) === :dvipng && return Sys.which("dvipng") !== nothing && Sys.which("dvilualatex") !== nothing
+    return _has_tex_engine(r) && _has_ghostscript()
+end
+function Base.showable(::MIME"image/svg+xml", r::Rendered)
+    converter = get(r.kwargs, :convert, :dvisvgm) === :pdf2svg ? "pdf2svg" : "dvisvgm"
+    return _has_tex_engine(r) && Sys.which(converter) !== nothing
+end
+
+Base.show(io::IO, ::MIME"application/pdf", r::Rendered) = (write(io, _rendered_bytes(r, MIME("application/pdf"), "pdf")); nothing)
+Base.show(io::IO, ::MIME"image/png", r::Rendered) = (write(io, _rendered_bytes(r, MIME("image/png"), "png")); nothing)
+Base.show(io::IO, ::MIME"image/svg+xml", r::Rendered) = (write(io, _rendered_bytes(r, MIME("image/svg"), "svg")); nothing)
+Base.show(io::IO, r::Rendered) = print(io, "Latexify.Rendered(", repr(r.s), ")")
 
 safereduce(f, args) = length(args) == 1 ? f(args[1]) : reduce(f, args)
 

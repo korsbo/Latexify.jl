@@ -100,7 +100,15 @@ an error occured while rendering LaTeX: \n\tDouble superscript.
 Check the log file at $logfile for more information"""
 
 @test_throws ArgumentError render(L"x^2"; use_tectonic=true)
+@test Latexify.TECTONIC_CMD[] === nothing
+@test_throws ArgumentError render(L"x^2", MIME("application/pdf"); use_tectonic=true, open=false)
 using tectonic_jll
+@test Latexify.TECTONIC_CMD[] === tectonic_jll.tectonic
+# Rendering must not change the working directory of the process
+let dir = pwd()
+    render(L"x^2"; open=false)
+    @test pwd() == dir
+end
 pdf_file = render(L"x^2"; open=false) # should now not throw
 @test isfile(pdf_file)
 @test_throws Latexify.LatexifyRenderError render(L"x^2^3"; open=false)
@@ -125,3 +133,32 @@ withenv("GHOSTSCRIPT" => nothing) do
 end
 png_return = render(L"x^2", MIME("image/png"); open=false)
 @test isnothing(png_return) # unlike PDF output, returns nothing
+
+@testset "Rendered" begin
+    # Keywords for one format do not get in the way of another
+    r = Latexify.Rendered(L"x^2"; dpi=100, convert=:gs, dvisvgm_flags=`-v 0`)
+    @test Latexify._render_kwargs(r, MIME("application/pdf")) == Dict{Symbol,Any}()
+    @test Latexify._render_kwargs(r, MIME("image/png")) == Dict{Symbol,Any}(:dpi => 100, :convert => :gs)
+    @test Latexify._render_kwargs(r, MIME("image/svg")) == Dict{Symbol,Any}(:dvisvgm_flags => `-v 0`)
+    @test sprint(show, r) == "Latexify.Rendered(L\"\$x^2\$\")"
+    @test showable(MIME("application/pdf"), r)
+    @test showable(MIME("image/png"), r)
+    pdf = sprint(show, MIME("application/pdf"), r)
+    @test startswith(pdf, "%PDF")
+    png = let io = IOBuffer()
+        show(io, MIME("image/png"), r)
+        take!(io)
+    end
+    @test png[1:8] == UInt8[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    # Shown again, the cached bytes are reused
+    @test r.cache["png"] === Latexify._rendered_bytes(r, MIME("image/png"), "png")
+    # A format is not offered when its converter is missing
+    @test showable(MIME("image/svg+xml"), r) == (Sys.which("dvisvgm") !== nothing)
+    @test showable(MIME("image/svg+xml"), Latexify.Rendered(L"x^2"; convert=:pdf2svg)) == (Sys.which("pdf2svg") !== nothing)
+    @test !showable(MIME("application/pdf"), Latexify.Rendered(L"x^2"; use_tectonic=false)) ||
+        Sys.which("lualatex") !== nothing
+    if showable(MIME("image/svg+xml"), r)
+        @test occursin("<svg", sprint(show, MIME("image/svg+xml"), r))
+    end
+    @test_throws Latexify.LatexifyRenderError show(IOBuffer(), MIME("application/pdf"), Latexify.Rendered(L"x^2^3"))
+end

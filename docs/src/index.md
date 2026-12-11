@@ -253,6 +253,14 @@ latexify(:(x/y)) |> s -> render(s, MIME("image/png"))
 
 PNG output defaults to using [ghostscript](https://www.ghostscript.com). If Ghostscript isn't installed on your system, `using Ghostscript_jll` provides one. To use a specific executable, set the `GHOSTSCRIPT` environment variable.
 
+To let a notebook or editor choose the format, wrap the string in `Latexify.Rendered`. It displays as an image wherever images can be shown (the VS Code plot pane, Jupyter, Pluto, Documenter), in the format that display asks for:
+
+```julia
+latexify(:(x/y)) |> Latexify.Rendered
+```
+
+It takes the same keyword arguments as `render`.
+
 [dvipng](http://www.nongnu.org/dvipng) can also be used by passing the keyword `convert = :dvipng` to `render`. However, this requires a working installation of dvipng. 
 
 SVG output relies on [dvisvgm](https://dvisvgm.de) or alternatively on [pdf2svg](https://github.com/dawbarton/pdf2svg).
