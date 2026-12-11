@@ -284,50 +284,84 @@ A rendering of `s` that displays as an image wherever images can be shown.
 Where `render` picks an output format and opens a viewer itself, a `Rendered` leaves that
 to the display: it has `show` methods for `image/svg+xml`, `image/png` and
 `application/pdf`, so the VS Code plot pane, Jupyter, Pluto or Documenter each ask for the
-format they support. The document is compiled when it is shown, once per format.
-
-`kwargs` are those of `render` (for example `dpi`, `packages`, `documentclass`).
+format they support.
 
 ```julia
 latexify(:(x / y)) |> Latexify.Rendered
 ```
 
-A format is only offered (`showable`) when the programs it needs are available: a TeX
-engine (`tectonic_jll` loaded, or `lualatex` on the `PATH`), and for PNG and SVG also the
-converter (Ghostscript, or `dvisvgm`/`pdf2svg`).
+`kwargs` are the document and command-line keywords of `render` (`command`,
+`documentclass`, `packages`, `preamble`, `debug`, `dpi`, `convert`, `use_tectonic` and the
+`*_flags`). Each format is given the ones that apply to it. `name`, `open` and `callshow`
+do not apply, since nothing is written for the user or opened.
+
+The document is compiled when it is first shown in a format, and that result is kept: make
+a new `Rendered` to render again after changing a global setting.
+
+A format is only offered (`showable`) when the programs it needs are found: a TeX engine
+(`tectonic_jll` loaded, or `lualatex` on the `PATH`), and for PNG and SVG also the
+converter (Ghostscript, or `dvisvgm`/`pdf2svg`). That check cannot tell whether an installed
+`dvisvgm` was built with PDF support, which SVG output needs.
 """
 struct Rendered
     s::LaTeXString
     kwargs::Dict{Symbol,Any}
     cache::Dict{String,Vector{UInt8}}
+    lock::ReentrantLock
 end
-Rendered(s::LaTeXString; kwargs...) = Rendered(s, Dict{Symbol,Any}(kwargs), Dict{String,Vector{UInt8}}())
 
 # `render`'s methods each accept only their own keywords, while a `Rendered` may be shown in
-# any format: pass each method what it understands and drop the rest.
+# any format. Each format is passed the keywords of the methods on its route.
+const _DOCUMENT_KEYS = (:command, :documentclass, :packages, :preamble, :debug)
+const _PDF_KEYS = (:use_tectonic, :tectonic_flags, :lualatex_flags)
+const _DVI_KEYS = (:dvilualatex_flags,)
 const _PNG_KEYS = (:dpi, :ghostscript_flags, :dvipng_flags)
 const _SVG_KEYS = (:dvisvgm_flags, :pdf2svg_flags)
 const _PNG_CONVERTERS = (:gs, :dvipng)
 const _SVG_CONVERTERS = (:dvisvgm, :pdf2svg)
+const _RENDERED_KEYS = (_DOCUMENT_KEYS..., _PDF_KEYS..., _DVI_KEYS..., _PNG_KEYS..., _SVG_KEYS..., :convert)
+
+function Rendered(s::LaTeXString; kwargs...)
+    for (key, value) in kwargs
+        key in _RENDERED_KEYS || throw(ArgumentError(
+            "`Latexify.Rendered` does not take the keyword argument `$key`. " *
+            "It takes: $(join(_RENDERED_KEYS, ", "))."))
+        key === :convert && !(value in _PNG_CONVERTERS || value in _SVG_CONVERTERS) && throw(ArgumentError(
+            "$value program not understood"))
+    end
+    return Rendered(s, Dict{Symbol,Any}(kwargs), Dict{String,Vector{UInt8}}(), ReentrantLock())
+end
+
+const _SVG_MIME = Union{MIME"image/svg",MIME"image/svg+xml"}
 
 function _render_kwargs(r::Rendered, mime::MIME)
-    other, converters =
-        mime isa MIME"image/png" ? (_SVG_KEYS, _PNG_CONVERTERS) :
-        mime isa MIME"image/svg" ? (_PNG_KEYS, _SVG_CONVERTERS) :
-        ((_PNG_KEYS..., _SVG_KEYS...), ())
+    keys, converters =
+        if mime isa MIME"image/png"
+            # The `:dvipng` route compiles to DVI, the `:gs` route to PDF.
+            engine = get(r.kwargs, :convert, :gs) === :dvipng ? _DVI_KEYS : _PDF_KEYS
+            (_DOCUMENT_KEYS..., engine..., _PNG_KEYS...), _PNG_CONVERTERS
+        elseif mime isa _SVG_MIME
+            (_DOCUMENT_KEYS..., _PDF_KEYS..., _SVG_KEYS...), _SVG_CONVERTERS
+        else
+            (_DOCUMENT_KEYS..., _PDF_KEYS...), ()
+        end
     return filter(r.kwargs) do (key, value)
-        key === :convert ? value in converters : key ∉ other && key ∉ (:name, :open, :callshow)
+        key === :convert ? value in converters : key in keys
     end
 end
 
 function _rendered_bytes(r::Rendered, mime::MIME, ext::String)
-    get!(r.cache, ext) do
-        mktempdir() do dir
-            name = joinpath(dir, "rendered")
+    lock(r.lock) do
+        get!(r.cache, ext) do
+            # Not in a temporary directory that is removed on return: if LaTeX fails, the
+            # error points to the log file next to `name`.
+            name = tempname()
             # `callshow` is not a keyword of the PDF method.
             quiet = mime isa MIME"application/pdf" ? (; open=false) : (; open=false, callshow=false)
             render(r.s, mime; _render_kwargs(r, mime)..., name=name, quiet...)
-            read("$name.$ext")
+            bytes = read("$name.$ext")
+            rm("$name.$ext"; force=true)
+            bytes
         end
     end
 end
@@ -337,6 +371,8 @@ _has_tex_engine(r::Rendered) =
     Sys.which("lualatex") !== nothing
 
 function _has_ghostscript()
+    env_gs = get(ENV, "GHOSTSCRIPT", "")
+    isempty(env_gs) || return Sys.which(env_gs) !== nothing
     try
         _ghostscript_cmd()
         return true

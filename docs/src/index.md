@@ -259,7 +259,7 @@ To let a notebook or editor choose the format, wrap the string in `Latexify.Rend
 latexify(:(x/y)) |> Latexify.Rendered
 ```
 
-It takes the same keyword arguments as `render`.
+It takes the document and command-line keyword arguments of `render` (not `name`, `open` or `callshow`), and compiles the document once per format, when first shown.
 
 [dvipng](http://www.nongnu.org/dvipng) can also be used by passing the keyword `convert = :dvipng` to `render`. However, this requires a working installation of dvipng. 
 
