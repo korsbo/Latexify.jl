@@ -95,7 +95,8 @@ Display a standalone document with the given input. Supported MIME-type strings 
 "application/pdf" (default), "application/x-dvi", "image/png" and "image/svg+xml"
 (or "image/svg").
 
-To let a notebook or editor choose the format instead, see `Latexify.Rendered`.
+To let a notebook or editor choose the format instead, see `Latexify.Rendered`. To write a
+file without displaying anything, see `Latexify.save`.
 """
 render(s::LaTeXString; kwargs...) = render(s, best_displayable(); kwargs...)
 
@@ -290,21 +291,34 @@ format they support.
 latexify(:(x / y)) |> Latexify.Rendered
 ```
 
+There are two ways to turn the string into something to look at, chosen with `engine`:
+
+- `:mathjax`: hand the LaTeX to the display and let MathJax typeset it. This needs no TeX
+  installation. Notebooks get `text/latex` and use their own MathJax; the VS Code plot pane
+  gets an HTML page that loads MathJax from a CDN, so it needs a network connection.
+- `:latex`: compile a document with LaTeX and offer it as `image/svg+xml`, `image/png` or
+  `application/pdf`. This handles what MathJax cannot (`siunitx`, `tabular`, fonts) and
+  works offline.
+- `:auto` (default): offer both, and let the display take the one it ranks first. VS Code
+  and Jupyter then use MathJax; a display that only shows images gets the compiled one.
+
 `kwargs` are the document and command-line keywords of `render` (`command`,
 `documentclass`, `packages`, `preamble`, `debug`, `dpi`, `convert`, `use_tectonic` and the
-`*_flags`). Each format is given the ones that apply to it. `name`, `open` and `callshow`
-do not apply, since nothing is written for the user or opened.
+`*_flags`), and `scale` for the VS Code HTML page. Each format is given the ones that apply
+to it. `name`, `open` and `callshow` do not apply, since nothing is written for the user or
+opened. To write a file, use `Latexify.save`.
 
 The document is compiled when it is first shown in a format, and that result is kept: make
 a new `Rendered` to render again after changing a global setting.
 
-A format is only offered (`showable`) when the programs it needs are found: a TeX engine
-(`tectonic_jll` loaded, or `lualatex` on the `PATH`), and for PNG and SVG also the
+A compiled format is only offered (`showable`) when the programs it needs are found: a TeX
+engine (`tectonic_jll` loaded, or `lualatex` on the `PATH`), and for PNG and SVG also the
 converter (Ghostscript, or `dvisvgm`/`pdf2svg`). That check cannot tell whether an installed
 `dvisvgm` was built with PDF support, which SVG output needs.
 """
 struct Rendered
     s::LaTeXString
+    engine::Symbol
     kwargs::Dict{Symbol,Any}
     cache::Dict{String,Vector{UInt8}}
     lock::ReentrantLock
@@ -319,9 +333,13 @@ const _PNG_KEYS = (:dpi, :ghostscript_flags, :dvipng_flags)
 const _SVG_KEYS = (:dvisvgm_flags, :pdf2svg_flags)
 const _PNG_CONVERTERS = (:gs, :dvipng)
 const _SVG_CONVERTERS = (:dvisvgm, :pdf2svg)
-const _RENDERED_KEYS = (_DOCUMENT_KEYS..., _PDF_KEYS..., _DVI_KEYS..., _PNG_KEYS..., _SVG_KEYS..., :convert)
+const _HTML_KEYS = (:scale,)
+const _RENDERED_KEYS = (_DOCUMENT_KEYS..., _PDF_KEYS..., _DVI_KEYS..., _PNG_KEYS..., _SVG_KEYS..., :convert, _HTML_KEYS...)
+const _ENGINES = (:auto, :mathjax, :latex)
 
-function Rendered(s::LaTeXString; kwargs...)
+function Rendered(s::LaTeXString; engine::Symbol=:auto, kwargs...)
+    engine in _ENGINES || throw(ArgumentError(
+        "`engine` must be one of $(join(repr.(_ENGINES), ", ")). Got $(repr(engine))"))
     for (key, value) in kwargs
         key in _RENDERED_KEYS || throw(ArgumentError(
             "`Latexify.Rendered` does not take the keyword argument `$key`. " *
@@ -329,8 +347,11 @@ function Rendered(s::LaTeXString; kwargs...)
         key === :convert && !(value in _PNG_CONVERTERS || value in _SVG_CONVERTERS) && throw(ArgumentError(
             "$value program not understood"))
     end
-    return Rendered(s, Dict{Symbol,Any}(kwargs), Dict{String,Vector{UInt8}}(), ReentrantLock())
+    return Rendered(s, engine, Dict{Symbol,Any}(kwargs), Dict{String,Vector{UInt8}}(), ReentrantLock())
 end
+
+_compiles(r::Rendered) = r.engine !== :mathjax
+_typesets(r::Rendered) = r.engine !== :latex
 
 const _SVG_MIME = Union{MIME"image/svg",MIME"image/svg+xml"}
 
@@ -382,13 +403,15 @@ function _has_ghostscript()
     end
 end
 
-Base.showable(::MIME"application/pdf", r::Rendered) = _has_tex_engine(r)
+Base.showable(::MIME"application/pdf", r::Rendered) = _compiles(r) && _has_tex_engine(r)
 function Base.showable(::MIME"image/png", r::Rendered)
+    _compiles(r) || return false
     # The `:dvipng` route goes through DVI, which tectonic does not produce.
     get(r.kwargs, :convert, :gs) === :dvipng && return Sys.which("dvipng") !== nothing && Sys.which("dvilualatex") !== nothing
     return _has_tex_engine(r) && _has_ghostscript()
 end
 function Base.showable(::MIME"image/svg+xml", r::Rendered)
+    _compiles(r) || return false
     converter = get(r.kwargs, :convert, :dvisvgm) === :pdf2svg ? "pdf2svg" : "dvisvgm"
     return _has_tex_engine(r) && Sys.which(converter) !== nothing
 end
@@ -396,7 +419,43 @@ end
 Base.show(io::IO, ::MIME"application/pdf", r::Rendered) = (write(io, _rendered_bytes(r, MIME("application/pdf"), "pdf")); nothing)
 Base.show(io::IO, ::MIME"image/png", r::Rendered) = (write(io, _rendered_bytes(r, MIME("image/png"), "png")); nothing)
 Base.show(io::IO, ::MIME"image/svg+xml", r::Rendered) = (write(io, _rendered_bytes(r, MIME("image/svg"), "svg")); nothing)
+
+# The MathJax route. Notebooks typeset `text/latex` with their own MathJax. The VS Code plot
+# pane has no math display of its own, so it gets an HTML page that loads MathJax;
+# `juliavscode/html` is the older name of its HTML type, kept for older extension versions.
+const _VSCODE_HTML = Union{MIME"application/vnd.julia-vscode.plotpane+html",MIME"juliavscode/html"}
+Base.showable(::MIME"text/latex", r::Rendered) = _typesets(r)
+Base.showable(::_VSCODE_HTML, r::Rendered) = _typesets(r)
+Base.show(io::IO, ::MIME"text/latex", r::Rendered) = print(io, r.s)
+Base.show(io::IO, ::_VSCODE_HTML, r::Rendered) =
+    print(io, html_wrap(r.s; filter(kv -> first(kv) in _HTML_KEYS, r.kwargs)...))
+
 Base.show(io::IO, r::Rendered) = print(io, "Latexify.Rendered(", repr(r.s), ")")
+
+const _SAVE_FORMATS = Dict("pdf" => MIME("application/pdf"), "png" => MIME("image/png"), "svg" => MIME("image/svg"))
+
+"""
+    Latexify.save(path, s::LaTeXString; kwargs...)
+    Latexify.save(path, r::Latexify.Rendered)
+
+Compile `s` with LaTeX and write the result to `path`, without displaying or opening
+anything. The format is taken from the extension of `path`: `.pdf`, `.png` or `.svg`.
+Returns `path`.
+
+`kwargs` are those of `Latexify.Rendered`.
+
+```julia
+Latexify.save("equation.png", latexify(:(x / y)); dpi=300)
+```
+"""
+save(path::AbstractString, s::LaTeXString; kwargs...) = save(path, Rendered(s; kwargs...))
+function save(path::AbstractString, r::Rendered)
+    ext = lowercase(lstrip(last(splitext(path)), '.'))
+    haskey(_SAVE_FORMATS, ext) || throw(ArgumentError(
+        "cannot save to \"$path\": the extension must be one of .pdf, .png or .svg"))
+    write(path, _rendered_bytes(r, _SAVE_FORMATS[ext], ext))
+    return path
+end
 
 safereduce(f, args) = length(args) == 1 ? f(args[1]) : reduce(f, args)
 

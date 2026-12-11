@@ -164,6 +164,28 @@ png_return = render(L"x^2", MIME("image/png"); open=false)
         @test !showable(MIME("image/png"), r)
     end
 
+    # `engine` decides which family of formats is offered
+    images = (MIME("image/png"), MIME("application/pdf"))
+    typeset = (MIME("text/latex"), MIME("juliavscode/html"), MIME("application/vnd.julia-vscode.plotpane+html"))
+    mathjax = Latexify.Rendered(L"x^2"; engine=:mathjax)
+    @test !any(m -> showable(m, mathjax), (images..., MIME("image/svg+xml")))
+    @test all(m -> showable(m, mathjax), typeset)
+    latex = Latexify.Rendered(L"x^2"; engine=:latex)
+    @test all(m -> showable(m, latex), images)
+    @test !any(m -> showable(m, latex), typeset)
+    @test r.engine === :auto
+    @test all(m -> showable(m, r), (images..., typeset...))
+    @test_throws ArgumentError Latexify.Rendered(L"x^2"; engine=:katex)
+
+    # The MathJax route passes the LaTeX on, as is for notebooks and in a page for VS Code
+    @test repr(MIME("text/latex"), mathjax) == raw"$x^2$"
+    html = sprint(show, MIME("application/vnd.julia-vscode.plotpane+html"), Latexify.Rendered(L"x^2"; scale=2))
+    @test html == sprint(show, MIME("juliavscode/html"), Latexify.Rendered(L"x^2"; scale=2))
+    @test endswith(html, raw"$x^2$")
+    @test occursin("scale: 2", html)
+    @test length(collect(eachmatch(r"<script[^>]*src=", html))) == 1
+    @test occursin("https://cdn.jsdelivr.net/npm/mathjax@3/", html)
+
     # A LaTeX error still points to its log
     err = try
         show(IOBuffer(), MIME("application/pdf"), Latexify.Rendered(L"x^2^3"))
@@ -172,4 +194,20 @@ png_return = render(L"x^2", MIME("image/png"); open=false)
     end
     @test err isa Latexify.LatexifyRenderError
     @test occursin("Double superscript", sprint(showerror, err))
+end
+
+@testset "save" begin
+    mktempdir() do dir
+        png = joinpath(dir, "equation.PNG")
+        @test Latexify.save(png, L"x^2"; dpi=100) == png
+        @test read(png)[1:4] == UInt8[0x89, 0x50, 0x4e, 0x47]
+        # Saving compiles with LaTeX whatever the display engine is
+        pdf = joinpath(dir, "equation.pdf")
+        @test Latexify.save(pdf, Latexify.Rendered(L"x^2"; engine=:mathjax)) == pdf
+        @test startswith(read(pdf, String), "%PDF")
+        @test readdir(dir) == ["equation.PNG", "equation.pdf"]
+        @test_throws ArgumentError Latexify.save(joinpath(dir, "equation.jpg"), L"x^2")
+        @test_throws ArgumentError Latexify.save(joinpath(dir, "equation"), L"x^2")
+        @test_throws ArgumentError Latexify.save(png, L"x^2"; open=true)
+    end
 end
