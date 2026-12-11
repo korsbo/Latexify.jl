@@ -214,6 +214,54 @@ end
     end
 end
 
+@testset "dvisvgm probe" begin
+    pdf = Latexify._probe_pdf()
+    @test startswith(String(copy(pdf)), "%PDF-1.4")
+    # The cross-reference table must point at the objects, or readers have to repair the file.
+    text = String(copy(pdf))
+    xref = parse(Int, match(r"startxref\n(\d+)", text)[1])
+    @test text[xref+1:xref+4] == "xref"
+    for (i, m) in enumerate(eachmatch(r"(\d{10}) 00000 n", text))
+        offset = parse(Int, m[1])
+        @test startswith(text[offset+1:end], "$i 0 obj")
+    end
+    gs = Sys.which("gs")
+    if gs !== nothing
+        mktempdir() do dir
+            write(joinpath(dir, "probe.pdf"), pdf)
+            out = IOBuffer()
+            run(pipeline(`$gs -q -dNOPAUSE -dBATCH -sDEVICE=nullpage $(joinpath(dir, "probe.pdf"))`; stdout=out, stderr=out))
+            @test isempty(take!(out))  # no repair warnings
+        end
+    end
+
+    @test !Latexify._converts_pdf(`latexify-no-such-program --pdf`)
+    if Sys.isunix()
+        # Exits non-zero, and exits zero without writing anything: both mean "cannot".
+        @test !Latexify._converts_pdf(`false`)
+        @test !Latexify._converts_pdf(`true`)
+        mktempdir() do dir
+            # Stands in for a working converter: copies its first argument to the one after `-o`.
+            script = joinpath(dir, "convert.sh")
+            write(script, "#!/bin/sh\ncp \"\$1\" \"\$3\"\n")
+            chmod(script, 0o755)
+            @test Latexify._converts_pdf(`$script`)
+            rm(script)
+            @test Latexify._converts_pdf(`$script`)  # answered from the cache
+        end
+    end
+end
+
+@testset "intermediate files" begin
+    before = Set(readdir(tempdir()))
+    mktempdir() do dir
+        Latexify.save(joinpath(dir, "a.png"), L"x^2")
+        @test readdir(dir) == ["a.png"]
+    end
+    left = filter(f -> endswith(f, ".pdf") || endswith(f, ".dvi"), setdiff(Set(readdir(tempdir())), before))
+    @test isempty(left)
+end
+
 @testset "public names" begin
     @static if VERSION >= v"1.11.0-DEV.469"
         @test Base.ispublic(Latexify, :save)

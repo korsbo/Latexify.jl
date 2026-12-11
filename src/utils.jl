@@ -160,7 +160,9 @@ function render(s::LaTeXString, ::MIME"application/pdf";
         tectonic === nothing && throw(ArgumentError("`use_tectonic` requires the `tectonic_jll` package"))
         return _compile(s, `$(tectonic()) --keep-logs $tectonic_flags main.tex`, "pdf"; kw...)
     end
-    return _compile(s, `lualatex --interaction=nonstopmode $lualatex_flags main.tex`, "pdf"; kw...)
+    # The tectonic extension has always run `lualatex` in batch mode; keep both behaviours.
+    mode = TECTONIC_CMD[] === nothing ? "nonstopmode" : "batchmode"
+    return _compile(s, `lualatex --interaction=$mode $lualatex_flags main.tex`, "pdf"; kw...)
 end
 
 # `display(MIME("application/x-dvi")` is generally not defined even though
@@ -223,9 +225,14 @@ function render(s::LaTeXString, mime::MIME"image/png";
         else
             throw(ArgumentError("$convert program not understood"))
         end
-        render(s, aux_mime; debug=debug, name=aux_name, open=false, kw...)
-        debug || (cmd = pipeline(cmd, devnull))
-        run(cmd)
+        aux_file = render(s, aux_mime; debug=debug, name=aux_name, open=false, kw...)
+        try
+            debug || (cmd = pipeline(cmd, devnull))
+            run(cmd)
+        finally
+            # `mktemp` removes `aux_name` only, not the file compiled next to it.
+            rm(aux_file; force=true)
+        end
     end
 
     if callshow && displayable(mime)
@@ -259,9 +266,14 @@ function render(s::LaTeXString, mime::MIME"image/svg";
         else
             throw(ArgumentError("$convert program not understood"))
         end
-        render(s, aux_mime; debug=debug, name=aux_name, open=false, kw...)
-        debug || (cmd = pipeline(cmd, devnull))
-        run(cmd)
+        aux_file = render(s, aux_mime; debug=debug, name=aux_name, open=false, kw...)
+        try
+            debug || (cmd = pipeline(cmd, devnull))
+            run(cmd)
+        finally
+            # `mktemp` removes `aux_name` only, not the file compiled next to it.
+            rm(aux_file; force=true)
+        end
     end
 
     # `displayable(MIME("image/svg"))` returns `true` even in a textual
@@ -315,8 +327,8 @@ a new `Rendered` to render again after changing a global setting.
 
 A compiled format is only offered (`showable`) when the programs it needs are found: a TeX
 engine (`tectonic_jll` loaded, or `lualatex` on the `PATH`), and for PNG and SVG also the
-converter (Ghostscript, or `dvisvgm`/`pdf2svg`). That check cannot tell whether an installed
-`dvisvgm` was built with PDF support, which SVG output needs.
+converter (Ghostscript, or `dvisvgm`/`pdf2svg`). `dvisvgm` is tried once per session on a tiny
+PDF, since an installed `dvisvgm` is not always able to read PDFs.
 """
 struct Rendered
     s::LaTeXString
@@ -415,9 +427,62 @@ function Base.showable(::MIME"image/png", r::Rendered)
     return _has_tex_engine(r) && _has_ghostscript()
 end
 function Base.showable(::MIME"image/svg+xml", r::Rendered)
-    _compiles(r) || return false
-    converter = get(r.kwargs, :convert, :dvisvgm) === :pdf2svg ? "pdf2svg" : "dvisvgm"
-    return _has_tex_engine(r) && Sys.which(converter) !== nothing
+    _compiles(r) && _has_tex_engine(r) || return false
+    get(r.kwargs, :convert, :dvisvgm) === :pdf2svg && return Sys.which("pdf2svg") !== nothing
+    dvisvgm = Sys.which("dvisvgm")
+    dvisvgm === nothing && return false
+    flags = get(r.kwargs, :dvisvgm_flags, Cmd(String[]))
+    return _converts_pdf(`$dvisvgm --pdf $flags`)
+end
+
+# A one-page PDF with a filled square, small enough to build by hand.
+function _probe_pdf()
+    stream = "0 0 10 10 re f"
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>",
+        "<< /Length $(length(stream)) >>\nstream\n$stream\nendstream",
+    ]
+    io = IOBuffer()
+    print(io, "%PDF-1.4\n")
+    offsets = Int[]
+    for (i, object) in enumerate(objects)
+        push!(offsets, position(io))
+        print(io, i, " 0 obj\n", object, "\nendobj\n")
+    end
+    xref = position(io)
+    print(io, "xref\n0 ", length(objects) + 1, "\n0000000000 65535 f \n")
+    foreach(offset -> print(io, lpad(offset, 10, '0'), " 00000 n \n"), offsets)
+    print(io, "trailer\n<< /Size ", length(objects) + 1, " /Root 1 0 R >>\nstartxref\n", xref, "\n%%EOF\n")
+    return take!(io)
+end
+
+const _PDF_CONVERTERS = Dict{String,Bool}()
+const _PDF_CONVERTERS_LOCK = ReentrantLock()
+
+"""
+    _converts_pdf(cmd)
+
+Whether `cmd`, a `dvisvgm` command, turns a PDF into an SVG. Being installed does not settle
+that: `dvisvgm` reads PDFs through Ghostscript or `mutool`, and fails without one it can use.
+The command is tried once on a tiny PDF and the answer is kept for the session.
+"""
+function _converts_pdf(cmd::Cmd)
+    lock(_PDF_CONVERTERS_LOCK) do
+        get!(_PDF_CONVERTERS, string(cmd)) do
+            mktempdir() do dir
+                pdf, svg = joinpath(dir, "probe.pdf"), joinpath(dir, "probe.svg")
+                write(pdf, _probe_pdf())
+                try
+                    success(pipeline(`$cmd $pdf -o $svg`; stdout=devnull, stderr=devnull)) && filesize(svg) > 0
+                catch err
+                    err isa Base.IOError || rethrow()
+                    false
+                end
+            end
+        end
+    end
 end
 
 Base.show(io::IO, ::MIME"application/pdf", r::Rendered) = (write(io, _rendered_bytes(r, MIME("application/pdf"), "pdf")); nothing)
