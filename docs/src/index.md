@@ -241,7 +241,7 @@ Alternatively, `render(str, mime)` can also be used to generate and display DVI,
 latexify(:(x/y)) |> s -> render(s, MIME("image/png"))
 ```
 
-PNG output defaults to using [ghostscript](https://www.ghostscript.com), which is available by default thanks to `Ghostscript_jll`. 
+PNG output defaults to using [ghostscript](https://www.ghostscript.com). If Ghostscript isn't installed on your system, `using Ghostscript_jll` provides one. To use a specific executable, set the `GHOSTSCRIPT` environment variable.
 
 [dvipng](http://www.nongnu.org/dvipng) can also be used by passing the keyword `convert = :dvipng` to `render`. However, this requires a working installation of dvipng. 
 

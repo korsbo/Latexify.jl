@@ -152,6 +152,31 @@ render(s::LaTeXString, ::MIME"application/pdf"; lualatex_flags=``, kw...) = _com
 # end
 render(s::LaTeXString, ::MIME"application/x-dvi"; dvilualatex_flags=``, kw...) = _compile(s,  `dvilualatex --interaction=batchmode $dvilualatex_flags main.tex`, "dvi"; kw...)
 
+# Set to `Ghostscript_jll.gs` by `GhostscriptExt` when Ghostscript_jll is loaded.
+const GHOSTSCRIPT_CMD = Ref{Union{Nothing,Function}}(nothing)
+
+"""
+    _ghostscript_cmd()
+
+The Ghostscript command used for PNG rendering, in order of preference:
+1. the `GHOSTSCRIPT` environment variable (an explicit user choice),
+2. `Ghostscript_jll`, if loaded,
+3. `gs` (`gswin64c` on Windows) on the `PATH`.
+"""
+function _ghostscript_cmd()
+    env_gs = get(ENV, "GHOSTSCRIPT", "")
+    isempty(env_gs) || return `$env_gs`
+    jll_gs = GHOSTSCRIPT_CMD[]
+    jll_gs === nothing || return jll_gs()
+    system_gs = Sys.which(Sys.iswindows() ? "gswin64c" : "gs")
+    system_gs === nothing || return `$system_gs`
+    throw(ArgumentError(
+        "PNG rendering with `convert = :gs` requires Ghostscript, but none was found. " *
+        "Install Ghostscript on your system, or add `Ghostscript_jll` to your environment " *
+        "and run `using Ghostscript_jll`. To use a specific executable, set the " *
+        "`GHOSTSCRIPT` environment variable. Alternatively, pass `convert = :dvipng`."))
+end
+
 function render(s::LaTeXString, mime::MIME"image/png";
         debug=false,
         convert = :gs,
@@ -170,7 +195,7 @@ function render(s::LaTeXString, mime::MIME"image/png";
         # prefer tex -> pdf -> png instead
         if convert === :gs
             aux_mime = MIME("application/pdf")
-            ghostscript_command = Ghostscript_jll.gs()
+            ghostscript_command = _ghostscript_cmd()
             cmd = `$ghostscript_command $ghostscript_flags  -o $name.$ext $aux_name.pdf`
         elseif convert === :dvipng
             aux_mime = MIME("application/x-dvi")

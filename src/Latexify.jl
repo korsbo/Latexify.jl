@@ -14,7 +14,6 @@ using MacroTools: postwalk
 import MacroTools
 using Format
 import Base.showerror
-import Ghostscript_jll
 
 export latexify, md, copy_to_clipboard, auto_display, set_default, get_default,
     reset_default, @latexrecipe, render, @latexify, @latexrun, @latexdefine
@@ -81,6 +80,9 @@ function __init__()
     end
     @require tectonic_jll =  "d7dd28d6-a5e6-559c-9131-7eb760cdacc5" begin
         include("../ext/TectonicExt.jl")
+    end
+    @require Ghostscript_jll = "61579ee1-b43e-5ca0-a5da-69d92c66a64b" begin
+        include("../ext/GhostscriptExt.jl")
     end
 end
 end
