@@ -59,7 +59,7 @@ array_test = [ex, str]
 @test latexraw(:(@. x / y)) == raw"\frac{x}{y}"
 @test latexraw(:(eps())) == raw"\mathrm{eps}()"
 
-@test latexraw(:y_c_a) == raw"y_{c\_a}"
+@test latexraw(:y_c_a) == raw"y_{c,a}"  # 0.16: y_{c\_a}
 @test latexraw(1.0) == "1.0"
 @test latexraw(1.00) == "1.0"
 @test latexraw(1) == "1"
@@ -89,8 +89,8 @@ array_test = [ex, str]
 @test latexraw(:(f(x))) ==  raw"f\left( x \right)"
 @test latexraw(:(f_a(x))) == raw"f_{a}\left( x \right)"
 @test latexraw(:(fun_a(x))) == raw"\mathrm{fun}_{a}\left( x \right)"
-@test latexraw(:(fun_a_b(x))) == raw"\mathrm{fun}_{a\_b}\left( x \right)"
-@test latexraw(:(fun_ab_c(x))) == raw"\mathrm{fun}_{ab\_c}\left( x \right)"
+@test latexraw(:(fun_a_b(x))) == raw"\mathrm{fun}_{a,b}\left( x \right)"  # 0.16: \mathrm{fun}_{a\_b}…
+@test latexraw(:(fun_ab_c(x))) == raw"\mathrm{fun}_{ab,c}\left( x \right)"  # 0.16: \mathrm{fun}_{ab\_c}…
 @test latexraw("x = 4*y") == raw"x = 4 \cdot y"
 @test latexraw(:(sqrt(x))) == raw"\sqrt{x}"
 @test latexraw(:(ssqrt(x))) == raw"\sqrt{x}"
@@ -448,7 +448,119 @@ end
 @test latexify(:(θ₁_max[2]); env=:raw, index=:subscript) == raw"\left( \theta_{1,max} \right)_{2}"
 @test latexify(:(θ₁_max); env=:raw, snakecase=true) == raw"\theta_1\_max"
 @test latexify(:(x₁₂); env=:raw) == raw"x_{1 2}"
-@test latexify(:abc_x_y; env=:raw) == raw"abc_{x\_y}"
+@test latexify(:abc_x_y; env=:raw) == raw"abc_{x,y}"  # 0.16: abc_{x\_y}
+
+# Names and subscripts (#332, 0.17). Each test set states one rule; `# 0.16:` marks
+# an output that changed in 0.17 and gives the old output.
+r(ex; kw...) = latexify(ex; env=:raw, kw...)
+
+@testset "names: `_` starts a subscript, further `_` separate subscripts with a comma" begin
+    @test r(:k_on) == raw"k_{on}"
+    @test r(:(x_1_2)) == raw"x_{1,2}"                                     # 0.16: x_{1\_2}
+    @test r(:(rate_x_y[2]); index=:subscript) == raw"\left( rate_{x,y} \right)_{2}"  # 0.16: \left( \mathrm{rate}_{x\_y} \right)_{2}
+    # with unicode subscripts on the base (since 0.16.17): space between adjacent ones, comma before `_` parts
+    @test r(:(θ₁_max)) == raw"\theta_{1,max}"
+    @test r(:(x₁₂)) == raw"x_{1 2}"
+end
+
+@testset "names: `snakecase` escapes `_`; unicode subscripts stay subscripts (#331)" begin
+    @test r(:(a_b); snakecase=true) == raw"a\_b"
+    @test r(:(a₁); snakecase=true) == raw"a_1"
+    # phrase-like names keep a real subscript by writing it in unicode
+    @test r(:(is_a_variableₘₐₓ); snakecase=true) == raw"is\_a\_variable_{m a x}"
+    # an indexed and then called name is rendered once, and not escaped again
+    @test r(:((e[10, 10])(x, y)); index=:subscript, safescripts=true, snakecase=true) ==
+        raw"e_{10,10}\left( x, y \right)"                                  # 0.16: e\_{10,10}\left( x, y \right)
+    @test r(:((e[10, 10])(x, y)); index=:subscript, safescripts=true) ==
+        raw"e_{10,10}\left( x, y \right)"                                  # 0.16: e_{{10,10}}\left( x, y \right)
+    @test r(:(e[10, 10]); index=:subscript, safescripts=true, snakecase=true) == raw"e_{10,10}"
+end
+
+@testset "names: a property chain is part of the name (#336)" begin
+    @test r(:(x.y)) == raw"x.y"
+    @test r(:(A.μ)) == raw"A.\mu"
+    @test r(:(x.y_1)) == raw"x.y_{1}"                                     # 0.16: x.y_1
+    @test r(:(x.y_12)) == raw"x.y_{12}"                                   # 0.16: x.y_12 (read as x.y₁2)
+    @test r(:(x.y₁)) == raw"x.y_1"
+    @test r(:(a.b.c_d)) == raw"a.b.c_{d}"                                 # 0.16: a.b.c_d
+    @test r("R_top.d") == raw"R_{top.d}"                                  # 0.16: R_top.d
+    @test r(:(x.y_1 + 1)) == raw"x.y_{1} + 1"                             # 0.16: x.y_1 + 1
+    @test r(:(x.y[2]); index=:subscript) == raw"x.y_{2}"                  # 0.16: \mathrm{x.y}_{2}
+    @test r(:(x.y_1[2]); index=:subscript) == raw"\left( x.y_{1} \right)_{2}"  # 0.16: \mathrm{x.y}_{1}_{2}
+    @test r(:(f.g(x))) == raw"\mathrm{f.g}\left( x \right)"
+end
+
+@testset "names: called names longer than one letter are upright; indexed names are variables" begin
+    @test r(:(f(x))) == raw"f\left( x \right)"
+    @test r(:(f_max(x))) == raw"f_{max}\left( x \right)"
+    @test r(:(rate(x))) == raw"\mathrm{rate}\left( x \right)"
+    @test r(:(f ∘ rate)) == raw"f \circ \mathrm{rate}"
+    @test r(:(rate₁(x))) == raw"\mathrm{rate}_1\left( x \right)"         # 0.16: rate_1\left( x \right)
+    @test r(:(f'(x))) == raw"f'\left( x \right)"                          # 0.16: \mathrm{f'}\left( x \right)
+    @test r(:(ab_cd(x)); snakecase=true) == raw"\mathrm{ab\_cd}\left( x \right)"  # 0.16: ab\_cd\left( x \right)
+    @test r(:(time_to_peakₘₐₓ(x)); snakecase=true) ==
+        raw"\mathrm{time\_to\_peak}_{m a x}\left( x \right)"              # 0.16: time\_to\_peak_{m a x}\left( x \right)
+    @test r(:(rate[2]); index=:subscript) == raw"rate_{2}"                # 0.16: \mathrm{rate}_{2}
+    @test r(:(rate[2])) == raw"rate\left[2\right]"                        # 0.16: \mathrm{rate}\left[2\right]
+end
+
+@testset "names: `long_symbol_font` sets the font of variable names longer than one character" begin
+    @test r(:rate) == raw"rate"
+    @test r(:rate; long_symbol_font="mathrm") == raw"\mathrm{rate}"
+    @test r(:(ATP + ADP); long_symbol_font="mathtt") == raw"\mathtt{ATP} + \mathtt{ADP}"
+    @test r(:(rate[2]); index=:subscript, long_symbol_font="mathrm") == raw"\mathrm{rate}_{2}"
+    # only the base counts, and a single letter with an accent is one character
+    @test r(:k_on; long_symbol_font="mathrm") == raw"k_{on}"
+    @test r(:(x̂); long_symbol_font="mathrm") == raw"\hat{x}"
+    # under snakecase the whole name is the base
+    @test r(:is_a_variable; snakecase=true, long_symbol_font="mathrm") == raw"\mathrm{is\_a\_variable}"
+    # function names are not affected: they are always upright
+    @test r(:(rate(x)); long_symbol_font="mathtt") == raw"\mathrm{rate}\left( x \right)"
+    @test_throws ArgumentError r(:rate; long_symbol_font=true)
+    @test_throws ArgumentError r(:rate; long_symbol_font="")
+    # like any keyword, it can be set by `set_default` or by a recipe, and works in every environment
+    set_default(long_symbol_font="mathrm")
+    @test r(:(rate + k)) == raw"\mathrm{rate} + k"
+    reset_default()
+    @test latexify([:(x.y_1), :(rate_a_b)], [:(rate[2]), :ATP]; env=:align, index=:subscript, long_symbol_font="mathrm") ==
+        replace(raw"""\begin{align}
+\mathrm{x.y}_{1} &= \mathrm{rate}_{2} \\
+\mathrm{rate}_{a,b} &= \mathrm{ATP}
+\end{align}
+""", "\r\n"=>"\n")
+end
+
+struct LongSymbolFontRecipe end
+@latexrecipe function f(::LongSymbolFontRecipe)
+    long_symbol_font --> "mathrm"
+    return :(rate * k)
+end
+@testset "names: `long_symbol_font` from a recipe" begin
+    @test r(LongSymbolFontRecipe()) == raw"\mathrm{rate} \cdot k"
+end
+
+@testset "names: edge cases" begin
+    # empty `_` parts are kept literally, as in 0.16
+    @test r(:(x__y)) == raw"x_{\_y}"
+    @test r(:(x_)) == raw"x_{}"
+    # a property of an expression gets its subscript braced too
+    @test r(:(a[1].y_12)) == raw"a\left[1\right].y_{12}"                  # 0.16: a\left[1\right].y_12
+    @test r(:(f(x).y_12)) == raw"f\left( x \right).y_{12}"                # 0.16: f\left( x \right).y_12
+    # already rendered LaTeX that ends in a subscript is bracketed when indexed
+    @test r(:(a[1].b_2[3]); index=:subscript) == raw"\left( a_{1}.b_{2} \right)_{3}"  # 0.16: a_{{1}.b\_2}_{3}
+    @test r(Expr(:ref, "a_1", 2); index=:subscript) == raw"\left( a_1 \right)_{2}"   # 0.16: a_{1}_{2}
+    @test r(:(f(x).ab_c[1]); snakecase=true, index=:subscript) == raw"f\left( x \right).ab\_c_{1}"  # an escaped `\_` is no subscript
+    # ... and so is LaTeX that ends in a superscript, when raised to a power
+    @test r(:(exp.(x)^2)) == raw"\left( e^{x} \right)^{2}"              # 0.16: e^{x}^{2}
+    @test r(Expr(:call, :^, "x^2", 2)) == raw"\left( x^2 \right)^{2}"     # 0.16: x^2^{2}
+    # a unicode subscript inside a snake case function name doesn't stop it being upright
+    @test r(:(rate₁_x(y)); snakecase=true) == raw"\mathrm{rate_1\_x}\left( y \right)"  # 0.16: rate_1\_x\left( y \right)
+    # operators in comparison chains are operators, not names
+    @test r(:(a .< b .< c); long_symbol_font="mathrm") == raw"a < b < c"
+    @test r(:(a .≤ b .≤ c); long_symbol_font="mathrm") == raw"a \leq b \leq c"
+    @test r(:(a <: b <: c); long_symbol_font="mathrm") == raw"a <: b <: c"
+end
+
 
 # Function composition as an infix operator (#352)
 @test latexify(:((fun1 ∘ fun2)(x)); env=:raw) == raw"\left( \mathrm{fun1} \circ \mathrm{fun2} \right)\left( x \right)"

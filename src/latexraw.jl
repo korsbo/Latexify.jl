@@ -97,7 +97,9 @@ function _latexraw(inputex::Expr; convert_unicode=true, kwargs...)
             return latexoperation(ex, prevOp; convert_unicode=convert_unicode, kwargs...)
         end
     end
-    ex = deepcopy(inputex)
+    ## A property chain `x.y_1` is one name (#332), not an operation on `x`
+    ex = property_names(deepcopy(inputex))
+    ex isa PropertyName && return _latexraw(ex; convert_unicode=convert_unicode, kwargs...)
     str = recurseexp!(ex)
     convert_unicode && (str = unicode2latex(str))
     return LaTeXString(str)
@@ -139,12 +141,7 @@ function _latexraw(i::Char; convert_unicode=true, kwargs...)
     LaTeXString(convert_unicode ? unicode2latex(string(i)) : string(i))
 end
 
-function _latexraw(i::Symbol; convert_unicode=true, snakecase=false, safescripts=false, kwargs...)
-    str = get(special_symbols, i, string(i))
-    str = convert_subscript(str; snakecase=snakecase)
-    convert_unicode && (str = unicode2latex(str; safescripts=safescripts))
-    return LaTeXString(str)
-end
+_latexraw(i::Union{Symbol,PropertyName}; kwargs...) = render_name(i; kwargs..., role=:variable)
 
 _latexraw(i::String; parse=true, kwargs...) = _latexraw(Val(parse), i; kwargs...)
 

@@ -59,6 +59,16 @@ However, you can override this by passing the keyword argument `env = `. The fol
 ## Modifying the output
 Some of the different outputs can be modified using keyword arguments. You can for example transpose an array with `transpose=true` or specify a header of a table or mdtable with `header=[]`. For more options, see the [List of possible arguments](@ref).
 
+## Names and subscripts
+Variable and function names are rendered by these rules:
+
+- The first `_` in a name starts a subscript, and any further `_` separate subscripts: `k_on` gives ``k_{on}``, and `x_1_2` and `abc_x_y` give ``x_{1,2}`` and ``abc_{x,y}``.
+- Unicode subscripts are subscripts: `x₁` gives ``x_1``, and adjacent ones are space-separated, as in `x₁₂` → ``x_{1 2}``. Combined with `_`, they share the subscript: `θ₁_max` gives ``\theta_{1,max}``.
+- A property chain is part of the name: `x.y_1` gives ``x.y_{1}``, and `R_top.d` gives ``R_{top.d}``.
+- Function names of more than one ASCII letter are upright: `rate(x)` gives ``\mathrm{rate}\left( x \right)``. Variables are italic, unless you set `long_symbol_font`: `latexify(:rate; long_symbol_font="mathrm")` gives ``\mathrm{rate}``. An indexed name such as `rate[2]` is a variable.
+
+With `snakecase = true`, every `_` is a literal underscore, so `is_a_variable` gives ``is\_a\_variable``. Unicode subscripts still are subscripts, so names that read like a phrase can keep a real subscript: `latexify(:(is_a_variableₘₐₓ); snakecase=true)` gives ``is\_a\_variable_{m a x}``, and `kₒₙ` stays ``k_{o n}``. (Unicode has subscript forms only for some letters: a e h i j k l m n o p r s t u v x, and no capitals.) With `long_symbol_font`, the whole snake case name is wrapped: ``\mathrm{is\_a\_variable}``.
+
 ## Printing vs displaying
 
 `latexify()` returns a LaTeXString. Using `display()` on such a string will try to render it.

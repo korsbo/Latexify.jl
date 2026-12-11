@@ -133,15 +133,17 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
             # broadcasted function call `f.(x)`
             ex.head = :call
         else
-            # property or field `f.x`
-            return "$(ex.args[1]).$(ex.args[2] isa QuoteNode ? ex.args[2].value : ex.args[2])"
+            # property or field of an expression, `f(x).y_1` (a chain on a name is a `PropertyName`)
+            prop = ex.args[2] isa QuoteNode ? ex.args[2].value : ex.args[2]
+            prop isa Symbol && (prop = render_name(prop; kwargs..., role=:variable, long_symbol_font=nothing))
+            return "$(ex.args[1]).$prop"
         end
     end
 
     if op == :∘
         # The operands of a function composition are functions: name them like functions
         for i in 2:length(args)
-            ex.args[i] isa Symbol && (args[i] = get(functions, ex.args[i], operator_name(ex.args[i]; kwargs...)))
+            ex.args[i] isa Union{Symbol,PropertyName} && (args[i] = get(functions, ex.args[i], function_name(ex.args[i]; kwargs...)))
         end
     end
 
@@ -166,7 +168,8 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
     ### Check for chained comparison operators
     if ex.head == :comparison
         for argind in 2:2:length(args)
-            arg = args[argind]
+            # The operators are symbols such as `<` or `.≤`: render them as operators, not names
+            arg = ex.args[argind] isa Symbol ? latexraw(ex.args[argind]; kwargs..., long_symbol_font=nothing) : args[argind]
             string(arg)[1] == '.' && (arg = Symbol(string(arg)[2:end]))
             args[argind] = get(comparison_operators, arg, string(arg))
         end
@@ -194,10 +197,9 @@ function latexoperation(ex::Expr, prevOp::AbstractArray; kwargs...)::String
     op in (:sum, :prod) && return "\\$(op) $(args[2])"
     op == :binomial && return "\\binom{$(args[2])}{$(args[3])}"
 
-    ## Leave math italics for single-character operator names (e.g., f(x)).
-    # convert subscript symbols to \_ if necessary, and make long function names
-    # upright
-    opname = operator_name(op; kwargs...);
+    ## Names are rendered by `render_name`: an indexed name is a variable (`rate[2]`),
+    ## a called one a function, upright if it is longer than one letter (`\mathrm{rate}(x)`)
+    opname = ex.head == :ref ? variable_name(op; kwargs...) : function_name(op; kwargs...)
 
     if ex.head == :ref
         # Indexing the result of an operation, e.g. `(f ∘ g)[1]`
@@ -296,36 +298,6 @@ end
 
 latexoperation(sym::Symbol, prevOp::AbstractArray; kwargs...) = "$sym"
 
-function convert_subscript!(ex::Expr, kwargs...)
-    for i in 1:length(ex.args)
-        arg = ex.args[i]
-        if arg isa Symbol
-            ex.args[i] = convert_subscript(arg, kwargs...)
-        end
-    end
-    return nothing
-end
-
-function convert_subscript(str::String; snakecase=false, function_name=false, kwargs...)
-    subscript_list = split(str, r"\\?_")
-    if snakecase
-        return join(subscript_list, "\\_")
-    else
-        mainscript = subscript_list[1]
-        if function_name && length(mainscript) > 1 && isascii(mainscript)
-            mainscript = "\\mathrm{$mainscript}"
-        end
-        length(subscript_list) == 1 && return string(mainscript)
-        subscript = join(subscript_list[2:end], "\\_")
-        # `θ₁_max`: the unicode subscript and the underscore subscript share one slot (#357).
-        # Adjacent unicode subscripts are space-separated (as for `x₁₂`); the underscore
-        # is an explicit separator, so it becomes a comma.
-        mainscript, unicode_subs = split_trailing_unicode_subscripts(mainscript)
-        isempty(unicode_subs) || (subscript = join(unicode_subs, " ") * "," * subscript)
-        return "$(mainscript)_{$subscript}"
-    end
-end
-
 """
     split_trailing_unicode_subscripts(str)
 
@@ -344,9 +316,6 @@ function split_trailing_unicode_subscripts(str::AbstractString)
     isempty(s) && return str, String[]  # a name that is all subscripts: leave it alone
     return s, subs
 end
-
-convert_subscript(sym::Symbol; kwargs...) = convert_subscript(string(sym); kwargs...)
-convert_subscript(n::Number; kwargs...) = convert_subscript(string(n); kwargs...)
 
 """
     needs_explicit_mult(prev, next)
@@ -397,22 +366,13 @@ function carries_script(sym::Symbol, script::Char; snakecase=false, kwargs...)
     script == '_' && !snakecase && occursin('_', str) && return true
     return any(c -> startswith(get(unicodedict, c, ""), "{$script"), str)
 end
+carries_script(p::PropertyName, script::Char; kwargs...) = carries_script(Symbol(p.name), script; kwargs...)
 carries_script(x::Number, script::Char; fmt=PlainNumberFormatter(), kwargs...) =
     script == '^' && occursin('^', _latexraw(x; fmt=fmt))
+# Already rendered LaTeX, e.g. `a_{1}.b_{2}` in `a[1].b_2[3]`: does it end in a script?
+carries_script(s::AbstractString, script::Char; kwargs...) =
+    occursin(Regex("(?<!\\\\)\\Q$(script)\\E(\\{[^{}]*\\}|[^{}\\s])\$"), s)  # not an escaped `\\_`
 carries_script(x, script::Char; kwargs...) = false
-
-operator_name(sym; kwargs...) = convert_subscript(sym; kwargs..., function_name=true)
-operator_name(lnn::LineNumberNode;kwargs...) = ""
-function operator_name(ex::Expr; kwargs...)
-    if ex.head == :. && ex.args[2] isa QuoteNode
-        return convert_subscript(ex.args[1]; function_name=true, kwargs...) * "." * convert_subscript(ex.args[2].value; function_name=true, kwargs...)
-    else
-        error("I don't know what this is")
-    end
-end
-function operator_name(str::LaTeXString; kwargs...)
-    return str
-end
 
 """
     precedence(op)
