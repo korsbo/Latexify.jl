@@ -58,11 +58,19 @@ latexraw(symExpr)
 latexraw(args...; kwargs...) = process_latexify(args...; kwargs..., env=:raw)
 
 function _latexraw(inputex::Expr; convert_unicode=true, kwargs...)
-    ## Pass all arrays or matrices in the expr to latexarray
-    inputex = postwalk(x -> Meta.isexpr(x, [:hcat, :vcat, :vect, :typed_vcat, :typed_hcat]) ?
-                       latexarray(expr_to_array(x); kwargs...)
-                       : x,
-                       inputex)
+    inputex = postwalk(inputex) do x
+        if Meta.isexpr(x, [:hcat, :vcat, :vect, :typed_vcat, :typed_hcat])
+            return latexarray(expr_to_array(x); kwargs...)
+        elseif Meta.isexpr(x, :call, 2)
+            f = x.args[1]
+            name = f isa Function ? nameof(f) : f
+            trig = get(pi_scaled_functions, name, nothing)
+            if !isnothing(trig) && (f isa Symbol || (isdefined(Base, name) && f === getfield(Base, name)))
+                return Expr(:call, trig, Expr(:call, :*, :π, x.args[2]))
+            end
+        end
+        return x
+    end
 
     recurseexp!(lstr::LaTeXString) = lstr.s
     function recurseexp!(ex)

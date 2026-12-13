@@ -48,6 +48,12 @@ const functions = Dict{Symbol, String}(
                                             :asin => "\\arcsin",
                                             :acos => "\\arccos",
                                             :atan => "\\arctan",
+                                            :asind => "\\mathrm{arcsind}",
+                                            :acosd => "\\mathrm{arccosd}",
+                                            :atand => "\\mathrm{arctand}",
+                                            :acotd => "\\mathrm{arccotd}",
+                                            :asecd => "\\mathrm{arcsecd}",
+                                            :acscd => "\\mathrm{arccscd}",
                                             :atan2 => "\\arctan",
                                             :asinh => "\\mathrm{arcsinh}",
                                             :sinc => "\\mathrm{sinc}",
@@ -70,6 +76,8 @@ const functions = Dict{Symbol, String}(
                                             :gamma => "\\Gamma", # The Gamma function
                                            )
 
+const pi_scaled_functions = Dict(:sinpi => :sin, :cospi => :cos, :tanpi => :tan)
+
 const trigonometric_functions = [
                                  :sin,
                                  :cos,
@@ -82,6 +90,12 @@ const trigonometric_functions = [
                                  :tanh,
                                  :coth,
                                  :asin,
+                                 :asind,
+                                 :acosd,
+                                 :atand,
+                                 :acotd,
+                                 :asecd,
+                                 :acscd,
                                  :acos,
                                  :atan,
                                  :atan2,
