@@ -68,6 +68,13 @@ array_test = [ex, str]
 @test latexraw(:(slog(x))) == raw"\log\left( x \right)"
 @test latexraw(:(sin(x))) == raw"\sin\left( x \right)"
 @test latexraw(:(sin(x)^2)) == raw"\sin^{2}\left( x \right)"
+@test (@latexify sinpi(x)) == (@latexify sin(π * x))
+@test latexraw(:(cospi(x + y))) == latexraw(:(cos(π * (x + y))))
+@test latexraw(:(tanpi(x)^2)) == latexraw(:(tan(π * x)^2))
+@test latexraw(Expr(:call, sinpi, :x)) == latexraw(:(sin(π * x)))
+@test latexraw(:(sinpi(x)); mult_symbol="") == latexraw(:(sin(π * x)); mult_symbol="")
+@test latexraw(:(asind(x))) == raw"\mathrm{arcsind}\left( x \right)"
+@test latexraw(:(acosd(x)^2)) == raw"\mathrm{arccosd}^{2}\left( x \right)"
 @test latexraw(:(asin(x))) == raw"\arcsin\left( x \right)"
 @test latexraw(:(asinh(x))) == raw"\mathrm{arcsinh}\left( x \right)"
 @test latexraw(:(sinc(x))) == raw"\mathrm{sinc}\left( x \right)"
